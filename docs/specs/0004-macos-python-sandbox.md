@@ -1,6 +1,6 @@
 # 0004. Standalone macOS Python sandbox foundations
 
-**Status: IN PROGRESS — configuration only; native execution is not enabled.**
+**Status: IN PROGRESS — configuration and data protocol; native execution is not enabled.**
 
 The agreed architecture and staged implementation are in
 [the design](../plans/2026-11-12-macos-python-sandbox-design.md) and
@@ -40,6 +40,39 @@ JSON loading reads at most 65536 bytes plus one overflow-detection byte. Invalid
 UTF-8/JSON, duplicate keys, non-finite constants, excessive parser nesting, invalid
 model values and oversized files fail. Filesystem errors propagate to callers.
 
+## Data protocol contract
+
+`agent_smith.sandbox.protocol` is stdlib-only. It encodes JSON objects as a
+four-byte network-order length plus UTF-8 payload. Incremental decoding retains
+at most one bounded frame; it rejects duplicate keys, non-integer numbers,
+unsupported types, invalid UTF-8, excess nesting/nodes, and signed-64-bit integer
+overflow. No executable deserialization, Python parsing, process launch, or tools.
+
+Requests carry version 1, a positive signed-64-bit ID, operation `execute` or
+`check_complete`, and source bounded by UTF-8 bytes. Defaults: 64 KiB source,
+2 MiB maximum frame. Worker events must match the version/ID/operation and exact
+schemas. Parent timeout/crash statuses cannot be asserted by a worker result.
+
+`EventCollector` accounts cumulative decoded stdout/stderr bytes, actual incoming
+wire bytes, and event count independently. Defaults: 64 KiB per stream, 4 MiB
+wire, 4096 events. Supported ceilings: 16 MiB per stream, 64 MiB wire, 65536 events;
+these are limits, not guaranteed output allowances when framing overhead exhausts
+a different ceiling first. Stdout is framed protocol; raw stderr is separately
+accounted data, never commands. Invalid/raw fd-1 framing fails closed. Invalid or
+incomplete raw-stderr UTF-8 is omitted from text rendering; its bytes still count.
+
+A fatal framing/schema/order/output error permanently poisons the collector.
+`failure()` can render prior validated partial output with explicit truncation
+and state loss; `finish()` cannot turn the failed request back into success.
+Native supervision must still kill the worker and detect unexpected idle output;
+the collector alone does neither. Child terminal events remain untrusted data.
+
+Remote control flow is data until the controller handles it. Exit codes have tags
+for exact builtin None, signed-64-bit int (not bool), or UTF-8 string up to 4096
+bytes. Unsupported values use an explicit lossy diagnostic, never user repr/str
+or class reconstruction. Final-answer transport is capped at 64 KiB; its execution
+semantics remain a later gate. Error text is capped at 4096 bytes.
+
 ## Verification and limitations
 
 Focused config/contracts command from `student/`:
@@ -53,6 +86,12 @@ The parent observed the expected missing-module red test before implementation,
 then **139 passed** (reconfirmed after the cloud-file interruption). An independent
 read-only source review found no configuration defects; it did not run tests.
 This is not full-suite validation or native-isolation verification.
+
+Protocol tests were added before implementation. An independent source review
+identified non-sticky collector failures; four new regressions reproduced it and
+passed after poisoning was made permanent. No native execution is inferred from
+these data-only tests. Run `tests/sandbox/test_protocol.py` with the same isolated
+pytest options above.
 
 MCP, Linux, the runnable sandbox CLI, persistent worker and native supervision are
 not implemented by this slice. Strict RAM enforcement, persistent authority
