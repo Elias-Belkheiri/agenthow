@@ -23,8 +23,10 @@
 Work on `feat/agentsmith-sandbox`; no additional worktree is authorized or needed.
 Do not modify/stage the pre-existing changes in
 `student/tests/tools/test_files.py` or `student/tests/tools/test_workspace.py`.
-No dependency installation, cloud hydration, sudo, privileged helper, new service,
-Linux backend, MCP feature, benchmark wiring, or chat protocol change is authorized.
+No dependency installation/upgrades, sudo, privileged helper, new service, Linux
+backend, MCP feature, benchmark wiring, or chat protocol change is authorized.
+The user subsequently approved downloading existing dependency files; this is not
+permission to install or change global settings.
 
 This is a staged plan. Tasks 1–3 define foundational contracts. Task 4 is an explicit
 approval checkpoint: do not claim that executable/public startup is fully planned
@@ -422,3 +424,39 @@ module RED and 139 isolated config/contracts tests passed. Provider availability
 and full-suite/native execution are not established by that result. Never push
 without publication permission. MCP, Linux, benchmark adapters and the deferred
 memory decision are not silently bundled into this milestone.
+
+## Implementation checkpoint
+
+Tasks 1–3 are implemented as foundations, not as a runnable native sandbox.
+
+- Task 1: strict Pydantic settings/JSON loader, with expected missing-module RED
+  before implementation. Independent source review found no defects. Config plus
+  existing contracts reconfirmed **139 passed in 0.21s** after files became local.
+- Task 2: framed stdlib data protocol, cumulative output/wire/event accounting,
+  representation-safe exit tags and explicit state-loss results. Expected
+  missing-module RED preceded implementation. Review found non-sticky collector
+  errors; four regressions reproduced it and passed after correction. Later
+  independent source review confirmed the poisoning fix.
+- Task 3: injected-backend-only lifecycle, no default/native launcher. Expected
+  missing-module RED preceded implementation. Review found historical control-flow
+  observations masking current events and contradictory result fields; nine RED
+  regressions preceded the fixes. Targeted follow-up found both resolved, no
+  fix-blast-radius defects, and fake-only scope preserved. Reviewers did not run
+  verification commands; results below are parent execution evidence.
+- Combined isolated config/protocol/session/contracts/legacy-loop command in
+  `docs/specs/0004-macos-python-sandbox.md`: **284 passed**.
+- Standard full suite completed: **1042 passed, 6 failed, 1 skipped, 1 warning**.
+  Failures: known legacy regex fixture, four pre-existing uncommitted listing
+  cases, and a child-interpreter package import failure in the readiness test.
+  The single readiness test passed with per-command `PYTHONPATH="$PWD/src"`.
+  No unrelated tests or packaging settings were changed; no full-suite pass claimed.
+- Earlier cloud placeholders blocked dependency imports and staged Git content
+  review. After the user disabled Desktop iCloud synchronization and restored the
+  checkout, tests and Git review became responsive. Historical failed attempts are
+  not counted as RED/GREEN evidence. No dependencies were installed/upgraded and
+  the agent did not change global settings/services.
+- Planning and configuration commits: `b6ef97e`, `a681fc5`; protocol: `96a234b`.
+  No native worker/CLI or MCP was added; user listing tests remain untouched.
+- Next is Task 4: obtain decisions on RAM/startup policy and final-answer semantics,
+  and settle persistent authority identity comparisons before native execution.
+  Do not infer limited-memory mode or approval for a privileged helper.

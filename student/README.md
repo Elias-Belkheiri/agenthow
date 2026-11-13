@@ -3,6 +3,12 @@
 Agent Smith chats about code with **sandboxed workspace tools by default** on
 native macOS. Benchmark entry points remain separate and are not complete.
 
+The separate **standalone Python sandbox** is under development: configuration,
+bounded data transport, and an injected-backend lifecycle are implemented, but
+there is **no new native worker or `uv run sandbox` CLI yet**. MCP is deferred;
+strict RAM enforcement and other execution gates remain unresolved. See the
+[foundation contract and current test results](../docs/specs/0004-macos-python-sandbox.md).
+
 > **BEST-EFFORT cleanup, not full isolation:** detached descendants may survive
 > timeout, cancellation, or normal exit and keep modifying allowed workspace
 > files under their old profile. Returning, closing, or `/reset` does not prove

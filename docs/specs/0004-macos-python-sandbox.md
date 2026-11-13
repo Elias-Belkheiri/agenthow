@@ -1,6 +1,6 @@
 # 0004. Standalone macOS Python sandbox foundations
 
-**Status: IN PROGRESS — configuration and data protocol; native execution is not enabled.**
+**Status: IN PROGRESS — configuration, protocol and injected-backend lifecycle; native execution is not enabled.**
 
 The agreed architecture and staged implementation are in
 [the design](../plans/2026-11-12-macos-python-sandbox-design.md) and
@@ -73,6 +73,36 @@ bytes. Unsupported values use an explicit lossy diagnostic, never user repr/str
 or class reconstruction. Final-answer transport is capped at 64 KiB; its execution
 semantics remain a later gate. Error text is capped at 4096 bytes.
 
+## Injected-backend session contract
+
+`agent_smith.sandbox.session.SandboxSession` requires a trusted backend factory;
+there is no default backend, native launcher, or fallback to the legacy executor.
+This slice tests lifecycle through fakes, not actual isolation. `execute` and
+`check_complete` send validated source as data; they never compile or execute it
+in the parent. A future backend must implement `start`, fresh `admit`, deadline-
+bounded `exchange`, and bounded best-effort `close`.
+
+NEW/DEAD sessions establish a fresh backend before submission. Every submission
+admit-checks before exchange. Normal execution, ordinary errors and completeness
+outcomes return READY. Setup/admission failures, timeout, output limit, cancellation,
+crash and invalid results become DEAD with state loss; no automatic replay or
+fallback occurs. The first request sent to an established replacement backend
+reports `namespace_reset=True`. Explicit close is idempotent, ends CLOSED and
+prevents restart. Reentrant calls are rejected.
+
+The caller supplies positive finite timeouts up to 300 seconds (default 30),
+including setup/admission time. The controller checks deadlines/cancellation
+between trusted port calls and rejects late success. It cannot interrupt a blocked
+port call itself: native supervision must satisfy that port contract. Source and
+result byte limits are checked. Unexpected status/field combinations fail closed.
+
+Local and remote KeyboardInterrupt/SystemExit invalidate state and attempt cleanup
+before propagation. Cleanup failures cannot mask the primary event; `cleanup_failed`
+records them without exposing exception text. `last_result` records the current
+observation even across replacement sessions. Remote unsupported exit values use
+the bounded lossy representation described above; local exceptions propagate by
+identity. DEAD/CLOSED describe controller state, not descendant containment.
+
 ## Verification and limitations
 
 Focused config/contracts command from `student/`:
@@ -92,6 +122,33 @@ identified non-sticky collector failures; four new regressions reproduced it and
 passed after poisoning was made permanent. No native execution is inferred from
 these data-only tests. Run `tests/sandbox/test_protocol.py` with the same isolated
 pytest options above.
+
+Lifecycle tests also preceded implementation. Independent review identified stale
+control-flow observations after replacement and contradictory result fields; nine
+new regressions failed before correction, then passed. Follow-up source review
+found both resolved and no fix-blast-radius issue; the reviewer did not run tests.
+
+Combined focused foundations/contracts/legacy-loop command from `student/`:
+
+```bash
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest --noconftest -q \
+  tests/sandbox/test_config.py tests/sandbox/test_protocol.py \
+  tests/sandbox/test_session.py tests/test_contracts.py tests/loop/test_runner.py
+```
+
+Observed **284 passed**. Standard full suite (`.venv/bin/python -m pytest -q`)
+completed with **1042 passed, 6 failed, 1 skipped, 1 warning**. Failures were:
+
+- The documented legacy double-escaped regex fixture.
+- Four cases in the pre-existing uncommitted listing tests (two file-listing cases
+  and two native protected-metadata parameterizations); those files remain untouched.
+- `test_readiness_module_does_not_import_sdk`: child interpreter cannot import the
+  local package in this environment. The same single test passed when run with
+  per-command `PYTHONPATH="$PWD/src"`; no installation or global environment change.
+
+No full-suite pass or native isolation/resource guarantee is claimed. The warning
+concerns the provider SDK's Pydantic ReadOnly TypedDict qualifier. The skipped
+legacy memory test documents unreliable RLIMIT_AS on macOS.
 
 MCP, Linux, the runnable sandbox CLI, persistent worker and native supervision are
 not implemented by this slice. Strict RAM enforcement, persistent authority
