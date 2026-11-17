@@ -1,5 +1,10 @@
 # Native macOS Python Sandbox Implementation Plan
 
+> **Continuation:** Read the [2026-11-17 session handoff](2026-11-17-sandbox-session-handoff.md)
+> before resuming. New RAM probes demonstrated a candidate direct-spawn/self-Seatbelt
+> sequence and exposed limit loss across exec; the remaining execution tasks below
+> need design revision before implementation. No native RAM feature is integrated.
+
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 
 **Goal:** Build a standalone persistent Python sandbox REPL for macOS, without MCP or changes to the existing chat execution path.

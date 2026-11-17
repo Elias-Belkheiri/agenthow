@@ -182,6 +182,12 @@ important feedback; benchmark wiring is deferred.
 
 ## Strict memory enforcement: unresolved blocking decision
 
+**Research update:** See the [2026-11-17 continuation handoff](2026-11-17-sandbox-session-handoff.md).
+Direct-spawn fatal footprint attributes plus self-applied Seatbelt worked in
+bounded same-user probes; an exec transition lost the limit. That proposed
+architecture is not integrated or finally approved. The observations below are
+historical context, not a conclusion that privileged helpers are required.
+
 The user chose strict enforcement and subsequently deferred the decision about
 how to achieve it. Do not replace it with monitoring, silently disable it, or claim
 this milestone passes the PDF memory tests.
