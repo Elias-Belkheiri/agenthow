@@ -180,12 +180,26 @@ worker protocol fields cannot establish stronger security guarantees. A future
 adapter may map results to the existing `ExecutionResult` without discarding
 important feedback; benchmark wiring is deferred.
 
-## Strict memory enforcement: unresolved blocking decision
+## Strict memory enforcement: architecture approved, integration still gated
+
+**2026-11-18 approval:** The user approved the architecture described in the
+[native memory adapter plan](2026-11-18-native-memory-adapter.md): worker-and-threads
+physical-footprint MiB including interpreter overhead; direct spawn with both
+fatal limits followed by in-process self-applied Seatbelt, with no later exec/fork.
+Unsupported or unverified enforcement refuses startup; no monitoring-only fallback.
+Only a confirmed kernel reason may produce `memory_limit`. This is kill-on-exceed,
+not RSS or zero overshoot. No privileged helper is authorized. Trusted bootstrap
+staging, minimal environment/descriptors, and actual enforcement/confinement
+qualification must precede generated-code compilation/execution and READY.
+
+This approval supersedes the deferred RAM/startup decision below, not its historical
+observations. Native startup remains disabled; persistent admission comparison and
+final-answer semantics remain unresolved. The adapter slice alone proves no limit.
 
 **Research update:** See the [2026-11-17 continuation handoff](2026-11-17-sandbox-session-handoff.md).
 Direct-spawn fatal footprint attributes plus self-applied Seatbelt worked in
-bounded same-user probes; an exec transition lost the limit. That proposed
-architecture is not integrated or finally approved. The observations below are
+bounded same-user probes; an exec transition lost the limit. That architecture
+was approved on 2026-11-18 but is not integrated. The observations below are
 historical context, not a conclusion that privileged helpers are required.
 
 The user chose strict enforcement and subsequently deferred the decision about

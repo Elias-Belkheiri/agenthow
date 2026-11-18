@@ -199,10 +199,14 @@ request. Keep transport/protocol parsing separate from OS supervision.
 - Update `docs/plans/2026-11-12-macos-python-sandbox-design.md`.
 - Update this implementation plan with the approved decisions.
 
-**Step 1:** ask for the deferred RAM decision before selecting public startup
-behavior. Options require explicit user approval: validated strict enforcement,
-or an explicitly limited milestone with clear startup behavior. Monitoring is not
-a strict limit; a configured memory number is not proof of enforcement.
+**Step 1 — RAM architecture approved 2026-11-18:** use worker-and-threads
+physical-footprint MiB, including interpreter/bootstrap overhead. Direct spawn
+with active/inactive fatal attributes, then self-apply dedicated Seatbelt without
+another exec. Deny later exec/fork/spawn. Unsupported/unverified enforcement refuses
+startup; no monitoring fallback. Attribute success is not enforcement evidence.
+Follow the [native memory adapter plan](2026-11-18-native-memory-adapter.md) for the
+first non-executing slice. Public/native execution remains gated on real qualification,
+trusted bootstrap readiness, and Steps 2–3 below. No helper is authorized.
 
 **Step 2:** settle persistent admission mechanics. Compare fresh admitted authority
 against the launch snapshot before each submission; reject/restart when identity
@@ -266,9 +270,14 @@ worker exit and cancellation; best-effort group cleanup on every exit path.
 **Step 3 — implementation:** staged immutable worker source outside writable roots,
 `-I -S -B` interpreter launch, minimal environment, closed unrelated descriptors,
 nonblocking transport/output supervision, process-group cleanup and leader reaping.
-Use real outside canary/control checks rather than accepting failed interpreter
-startup as evidence of denial. Apply only Task 4's approved memory policy; unsupported
-strict enforcement must not be swallowed. Never reuse an obsolete authority
+Directly spawn with fatal memory attributes; self-apply Seatbelt in the trusted
+bootstrap before accepting/compiling generated code, without an exec transition.
+Do not reuse chat's sandbox-exec launch chain. Use real outside canary/control
+checks rather than accepting failed interpreter startup as evidence of denial.
+Qualify effective memory enforcement with bounded controls and kernel exit reasons;
+query the owned child's reason before reaping, and never guess memory death from
+SIGKILL alone. Apply Task 4's approved memory policy; unsupported strict enforcement
+must not be swallowed. Never reuse an obsolete authority
 snapshot or relaunch outside Seatbelt. Shutdown and restart do not prove full
 process-tree quiescence.
 
