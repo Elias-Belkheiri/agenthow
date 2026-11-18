@@ -213,10 +213,13 @@ against the launch snapshot before each submission; reject/restart when identity
 or protected-target changes make the launch profile stale. No cached admission,
 unconfined fallback, broad read grants or claims of race-proof enforcement.
 
-**Step 3:** define final-answer argument policy, bounded value representation,
-behavior if the same submission later errors, and repeated calls. The legacy
-executor uses last-wins string coercion; the PDF specifies a string argument.
-Do not accidentally preserve legacy behavior without choosing/documenting it.
+**Step 3 — final-answer behavior approved 2026-11-18:** accept one exact builtin
+string per submission, capped at 65536 UTF-8 bytes; no coercion. Repeated calls
+raise ordinary errors without overwriting the first. Only successful execution
+publishes an answer; uncaught later errors suppress it without rollback. Capture
+does not stop execution or exit the REPL. Use fresh per-submission captures and
+seal finalized callbacks. Follow the [final-answer plan](2026-11-18-final-answer-contract.md)
+for the isolated helper and parent-validation slice; leave legacy behavior alone.
 
 **Step 4:** review and document these decisions before implementing Tasks 5–9.
 No privileged mechanism is authorized by this plan.

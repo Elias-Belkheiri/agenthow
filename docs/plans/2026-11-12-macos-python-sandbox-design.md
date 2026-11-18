@@ -84,8 +84,14 @@ must be settled and tested before persistent execution is enabled.
   explicit partial-output/state-loss feedback. Never replay submitted code.
 - The REPL creates a fresh admitted/probed worker before its next execution after
   such a failure. Report the reset; recovery never authorizes unconfined execution.
-- `final_answer` captures a value and reports completion to an agent caller. In
-  this milestone's REPL, display the captured answer without exiting the REPL.
+- `final_answer` accepts one exact builtin string per submission, up to 65536
+  UTF-8 bytes, without coercion. Empty strings are valid. A second call raises an
+  ordinary error without overwriting the first; caught errors do not end execution.
+  Invalid calls capture nothing. Publish the captured answer only if the submission
+  completes successfully; any uncaught later error suppresses it, without rollback.
+  Capture does not stop execution. In this milestone's REPL, display the answer
+  without exiting. Each submission gets a fresh capture; finalized callbacks cannot
+  affect later requests. See the [approved final-answer plan](2026-11-18-final-answer-contract.md).
   Do not expose it through MCP. Final answers are not trusted correctness proofs.
 - Treat `KeyboardInterrupt` and `SystemExit` as explicit control-flow events, not
   ordinary swallowed execution errors. The controller/API must propagate them to
@@ -193,8 +199,9 @@ staging, minimal environment/descriptors, and actual enforcement/confinement
 qualification must precede generated-code compilation/execution and READY.
 
 This approval supersedes the deferred RAM/startup decision below, not its historical
-observations. Native startup remains disabled; persistent admission comparison and
-final-answer semantics remain unresolved. The adapter slice alone proves no limit.
+observations. Native startup remains disabled; persistent admission comparison
+remains unresolved. Final-answer semantics were approved separately on 2026-11-18.
+The adapter slice alone proves no limit.
 
 **Research update:** See the [2026-11-17 continuation handoff](2026-11-17-sandbox-session-handoff.md).
 Direct-spawn fatal footprint attributes plus self-applied Seatbelt worked in
