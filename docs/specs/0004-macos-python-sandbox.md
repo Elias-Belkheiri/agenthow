@@ -1,6 +1,6 @@
 # 0004. Standalone macOS Python sandbox foundations
 
-**Status: IN PROGRESS — configuration, protocol, injected-backend lifecycle and native memory-attribute preparation; native execution is not enabled.**
+**Status: IN PROGRESS — configuration, protocol, injected-backend lifecycle, native memory-attribute preparation and final-answer helper; native execution is not enabled.**
 
 The agreed architecture and staged implementation are in
 [the design](../plans/2026-11-12-macos-python-sandbox-design.md) and
@@ -96,8 +96,30 @@ the collector alone does neither. Child terminal events remain untrusted data.
 Remote control flow is data until the controller handles it. Exit codes have tags
 for exact builtin None, signed-64-bit int (not bool), or UTF-8 string up to 4096
 bytes. Unsupported values use an explicit lossy diagnostic, never user repr/str
-or class reconstruction. Final-answer transport is capped at 64 KiB; its execution
-semantics remain a later gate. Error text is capped at 4096 bytes.
+or class reconstruction. Final-answer transport is capped at 64 KiB and is valid
+only on completed execution results, never error/control-flow/failure results.
+Contradictions poison the collector; the injected-backend session independently
+rejects them with protocol_error/state loss. Error text is capped at 4096 bytes.
+
+## Final-answer helper (not a runnable worker)
+
+`agent_smith.sandbox.final_answer.FinalAnswerCapture` implements the approved
+single-submission interface. Calling it accepts one exact builtin string up to
+65536 UTF-8 bytes (empty is valid), without coercion. Types/subclasses, invalid
+UTF-8 and oversized strings raise ordinary TypeError/ValueError without capture.
+A call after a successful capture raises RuntimeError without overwriting the first.
+If caught, that error does not erase the first answer; an uncaught execution error
+must suppress it. Capture returns None and does not stop execution.
+
+The future worker must create a fresh instance for each submission and call
+`finish(succeeded=...)` with the actual execution outcome in cleanup. It returns
+the answer only on success, then seals and clears the capture on both paths.
+A finalized callback cannot affect another submission. An exact bool is required;
+repeated finalization/calls fail. Namespace/filesystem effects are not rolled back.
+This is interface hygiene, not CPython introspection resistance or proof of answer
+correctness. The helper itself never executes code. Worker/REPL wiring is still
+pending; the planned REPL displays answers without exiting. Legacy MBPP behavior
+is unchanged. See the [approved final-answer plan](../plans/2026-11-18-final-answer-contract.md).
 
 ## Injected-backend session contract
 
@@ -204,8 +226,30 @@ this is an environment blocker, not an observed new test failure. No dependency
 installation/hydration was performed. Historical full-suite failures above were
 not rerun to completion. The user's two listing-test files remain untouched.
 
+### 2026-11-18 final-answer verification
+
+Before implementation, the helper import failed as expected and four new
+protocol/session regression cases demonstrated that ordinary error results could
+carry an answer. After implementation, the following isolated run passed
+**357 tests**, including the native attribute-only smoke test. This overlaps
+previous counts; it is not full-suite or runnable-worker verification.
+
+```bash
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest --noconftest -q \
+  tests/sandbox/test_final_answer.py tests/sandbox/test_protocol.py \
+  tests/sandbox/test_session.py tests/sandbox/test_native_memory.py \
+  tests/sandbox/test_config.py tests/test_contracts.py tests/loop/test_runner.py
+```
+
+Independent read-only source review found no issues; the reviewer did not run
+tests. Parent verification is the isolated 357-test run above.
+
+The full-suite import blocker persists: current metadata still marks LiteLLM's
+__init__.py dataless. The earlier full-suite timeout was not rerun for this slice;
+no hydration/install was performed and no full-suite pass is claimed.
+
 MCP, Linux, the runnable sandbox CLI, persistent worker and native supervision are
 not implemented by this slice. Strict RAM enforcement integration/qualification,
-persistent authority comparison and final-answer semantics remain gates.
+persistent authority comparison and worker/CLI integration remain gates.
 Existing chat approval, fail-closed setup and best-effort descendant-cleanup
 limitations are unchanged.

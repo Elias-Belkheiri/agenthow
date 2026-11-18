@@ -82,6 +82,18 @@ Inspect working/staged diff and staged whitespace, commit explicit relevant path
 as `feat: enforce bounded single-call sandbox final answers`. Do not stage the two
 user-modified tools tests or agent artifacts. No native enforcement claim.
 
+## Execution checkpoint
+
+- Design decision committed as `fce7b77`.
+- Red: missing helper import; four protocol/session regressions accepted answers
+  with ordinary error results. Observed before implementation.
+- Green: isolated final-answer/protocol/session/native-memory/config/contracts/
+  legacy-loop run: **357 passed**. No generated code was executed in the parent.
+- Full suite remains blocked by the previously timed-out dependency import;
+  LiteLLM __init__.py is still dataless per current metadata. No hydration/install.
+- Independent read-only source review found no issues; reviewer ran no tests.
+- No native execution enabled. User listing-test edits remain untouched.
+
 ## Next gate
 
 Define identity-aware admitted-authority snapshots before enabling persistent

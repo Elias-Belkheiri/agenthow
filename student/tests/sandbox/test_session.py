@@ -180,6 +180,8 @@ def test_replacement_local_control_flow_replaces_previous_observation(current):
 
 @pytest.mark.parametrize('operation,outcome', [
     ('execute', SandboxExecution('completed', error='failure')),
+    ('execute', SandboxExecution('error', error='later failure', final_answer='answer')),
+    ('execute', SandboxExecution('error', error='later failure', final_answer='')),
     ('check_complete', SandboxExecution('complete', error='failure')),
     ('check_complete', SandboxExecution('incomplete', error='failure')),
     ('check_complete', SandboxExecution('complete', final_answer='answer')),
@@ -198,6 +200,16 @@ def test_contradictory_backend_fields_fail_closed(operation, outcome):
         pytest.fail('contradictory event escaped result validation')
     assert result.status == 'protocol_error' and result.state_lost
     assert session.state is SessionState.DEAD and backend.calls[-1] == 'close'
+
+
+@pytest.mark.parametrize('answer', ['', 'answer'])
+def test_successful_final_answer_retains_session_without_replay(answer):
+    backend = FakeBackend(SandboxExecution('completed', final_answer=answer))
+    session = SandboxSession(Factory(backend))
+    result = session.execute('submitted source')
+    assert result.status == 'completed' and result.final_answer == answer
+    assert session.state is SessionState.READY
+    assert len(exchanges(backend)) == 1 and 'close' not in backend.calls
 
 
 def test_remote_keyboard_interrupt_is_not_an_ordinary_error():

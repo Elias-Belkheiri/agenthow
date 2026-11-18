@@ -313,6 +313,8 @@ class EventCollector:
                 elif event['error'] is not None:
                     raise ProtocolError('successful result has error')
                 if event['final_answer'] is not None:
+                    if status != 'completed':
+                        raise ProtocolError('failed execution has final answer')
                     _text_bytes(event['final_answer'], MAX_ANSWER_BYTES)
                 self._terminal = SandboxExecution(status, error=event['error'],
                                                   final_answer=event['final_answer'])

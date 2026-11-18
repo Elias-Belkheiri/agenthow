@@ -153,7 +153,7 @@ class SandboxSession:
             raise ProtocolError('error result lacks feedback')
         if outcome.status in ('completed', 'complete', 'incomplete', 'control_flow') and outcome.error is not None:
             raise ProtocolError('non-error result includes error feedback')
-        if outcome.status not in ('completed', 'error') and outcome.final_answer is not None:
+        if outcome.status != 'completed' and outcome.final_answer is not None:
             raise ProtocolError('unexpected final-answer data')
         control = outcome.control_flow
         if outcome.status != 'control_flow':

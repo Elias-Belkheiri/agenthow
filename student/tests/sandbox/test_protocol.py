@@ -19,6 +19,29 @@ def terminal(**fields):
     return message('result', status='completed', error=None, final_answer=None, **fields)
 
 
+@pytest.mark.parametrize('answer', ['', 'answer'])
+def test_error_result_cannot_publish_final_answer(answer):
+    collector = EventCollector(1)
+    collector.feed(encode_frame(message('stdout', text='partial')))
+    with pytest.raises(ProtocolError):
+        collector.feed(encode_frame(message('result', status='error',
+                                           error='later failure', final_answer=answer)))
+    with pytest.raises(ProtocolError):
+        collector.finish()
+    failed = collector.failure('protocol_error', 'invalid worker result')
+    assert failed.stdout == 'partial' and failed.final_answer is None
+    assert failed.state_lost
+
+
+@pytest.mark.parametrize('answer', ['', 'answer', '\U0001f642' * 16384])
+def test_successful_result_may_publish_bounded_final_answer(answer):
+    collector = EventCollector(1)
+    collector.feed(encode_frame(message('result', status='completed',
+                                       error=None, final_answer=answer)))
+    result = collector.finish()
+    assert result.status == 'completed' and result.final_answer == answer
+
+
 def wire(text):
     data = text.encode('utf-8')
     return struct.pack('!I', len(data)) + data
