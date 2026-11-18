@@ -5,8 +5,10 @@ native macOS. Benchmark entry points remain separate and are not complete.
 
 The separate **standalone Python sandbox** is under development: configuration,
 bounded data transport, and an injected-backend lifecycle are implemented, but
-there is **no new native worker or `uv run sandbox` CLI yet**. MCP is deferred;
-strict RAM enforcement and other execution gates remain unresolved. See the
+there is **no new native worker or `uv run sandbox` CLI yet**. Native memory-spawn
+attribute preparation is tested, but it does not launch workers or prove a RAM
+budget. The strict RAM architecture is approved; enforcement integration and other
+execution gates remain pending. MCP is deferred. See the
 [foundation contract and current test results](../docs/specs/0004-macos-python-sandbox.md).
 
 > **BEST-EFFORT cleanup, not full isolation:** detached descendants may survive

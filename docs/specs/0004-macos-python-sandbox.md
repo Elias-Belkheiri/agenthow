@@ -1,6 +1,6 @@
 # 0004. Standalone macOS Python sandbox foundations
 
-**Status: IN PROGRESS — configuration, protocol and injected-backend lifecycle; native execution is not enabled.**
+**Status: IN PROGRESS — configuration, protocol, injected-backend lifecycle and native memory-attribute preparation; native execution is not enabled.**
 
 The agreed architecture and staged implementation are in
 [the design](../plans/2026-11-12-macos-python-sandbox-design.md) and
@@ -32,13 +32,39 @@ Fields and supported structural bounds:
   unavailable roots rather than broaden permissions or create them implicitly.
 - `max_execution_time_seconds`: integer 1..300, default 30.
 - `max_memory_mb`: integer 1..1048576, default 512. This number is a request,
-  **not evidence of RAM enforcement**; native startup policy remains unresolved.
+  **not evidence of RAM enforcement**. The approved meaning for the future native
+  worker is physical-footprint MiB including interpreter/bootstrap and threads,
+  with strict refusal on unsupported/unverified enforcement; startup is not enabled.
 - `max_stdout_bytes`, `max_stderr_bytes`: integer 1..16777216 each, default 65536.
 - `max_code_bytes`: integer 1..1048576, default 65536.
 
 JSON loading reads at most 65536 bytes plus one overflow-detection byte. Invalid
 UTF-8/JSON, duplicate keys, non-finite constants, excessive parser nesting, invalid
 model values and oversized files fail. Filesystem errors propagate to callers.
+
+## Native memory-attribute preparation (not enforcement)
+
+`agent_smith.sandbox.native_memory.memory_spawn_attributes(max_memory_mb)` is a
+trusted-parent context manager, not a launcher. It accepts exact integers
+1..1048576 MiB, rejects unsupported OS/ABI or unavailable symbols, and binds the
+private libSystem spawn API with explicit ctypes widths. Initial support is
+Darwin arm64 with 64-bit pointers, 16-bit short and 32-bit int. This ABI gate is
+not qualification of any macOS release.
+
+It initializes opaque attributes and sets active/inactive limits equally, with
+both fatal flags (0x04 | 0x08) and default priority -1. Return-code failures refuse
+the context. After successful initialization it attempts destruction on setup,
+body, interrupt and normal exit paths. Cleanup failures are reported, chained
+without replacing an existing primary exception. The yielded handle is valid only
+inside the trusted caller's context and is cleared afterward; callers must not
+mutate it or retain native pointer copies.
+
+This changes no limit on the parent and launches no process. Neither setter
+success nor the native attribute smoke test proves enforcement. Actual direct
+spawn, self-confinement without exec, kernel-reason diagnosis and repeatable
+qualification remain unimplemented. No existing chat launch/approval behavior
+changes, no legacy fallback is introduced, and no aggregate-tree/zero-overshoot
+claim is made. See the [approved adapter plan](../plans/2026-11-18-native-memory-adapter.md).
 
 ## Data protocol contract
 
@@ -150,7 +176,36 @@ No full-suite pass or native isolation/resource guarantee is claimed. The warnin
 concerns the provider SDK's Pydantic ReadOnly TypedDict qualifier. The skipped
 legacy memory test documents unreliable RLIMIT_AS on macOS.
 
+### 2026-11-18 adapter verification
+
+Tests preceded implementation: the new test module first failed to import the
+missing adapter. The isolated adapter/foundations/contracts/legacy-loop command
+passed **321 tests**, including native init/set/destroy without spawning. The
+isolated adapter plus existing workspace-policy/Seatbelt/process tests passed
+**372 tests**. These runs overlap and are not a combined unique count or full-suite
+pass. The native smoke test verifies attribute API acceptance only.
+
+Independent read-only source review found no issues in this adapter slice; the
+reviewer did not run tests. Reproduce the two isolated runs from `student/`:
+
+```bash
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest --noconftest -q \
+  tests/sandbox/test_native_memory.py tests/sandbox/test_config.py \
+  tests/sandbox/test_protocol.py tests/sandbox/test_session.py \
+  tests/test_contracts.py tests/loop/test_runner.py
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest --noconftest -q \
+  tests/sandbox/test_native_memory.py tests/sandbox/test_workspace_policy.py \
+  tests/sandbox/test_seatbelt_integration.py tests/sandbox/test_process.py
+```
+
+A fresh full `.venv/bin/python -m pytest -q` attempt timed out at 120 seconds
+without output. Metadata inspection found LiteLLM's `__init__.py` flagged dataless;
+this is an environment blocker, not an observed new test failure. No dependency
+installation/hydration was performed. Historical full-suite failures above were
+not rerun to completion. The user's two listing-test files remain untouched.
+
 MCP, Linux, the runnable sandbox CLI, persistent worker and native supervision are
-not implemented by this slice. Strict RAM enforcement, persistent authority
-comparison and final-answer semantics remain gates. Existing chat approval,
-fail-closed setup and best-effort descendant-cleanup limitations are unchanged.
+not implemented by this slice. Strict RAM enforcement integration/qualification,
+persistent authority comparison and final-answer semantics remain gates.
+Existing chat approval, fail-closed setup and best-effort descendant-cleanup
+limitations are unchanged.

@@ -71,6 +71,18 @@ Source: pinned XNU commit `f6217f891ac0bb64f3d375211650a4c1ff8ca1ea`,
 Fatal flags are 0x04/0x08, and limits are signed int MiB. Setter success only
 stores attributes: it does not demonstrate live enforcement.
 
+## Execution checkpoint
+
+- Task 1 committed as `8e8956f`.
+- Task 2: expected missing-adapter import failure observed before implementation;
+  adapter/foundations isolated suite: 321 passed. Adapter/existing native chat
+  policy/process isolated regressions: 372 passed. Counts overlap.
+- Native attribute-only smoke passed; no new worker or live enforcement claim.
+- Independent read-only source review found no issues; reviewer ran no tests.
+- Full suite timed out without output after 120 seconds; LiteLLM __init__.py is
+  dataless per metadata. No hydration/install performed. Historical failures have
+  not been rerun to completion. User listing-test edits remain untouched.
+
 ## Later slices (not enabled by this adapter)
 
 - Resolve identity-aware authority snapshots and final-answer semantics before
