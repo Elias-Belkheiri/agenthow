@@ -97,4 +97,22 @@ with evidence and limits. Inspect working/staged diffs and staged whitespace,
 stage explicit relevant paths only, commit as
 `feat: admit and revalidate persistent Python worker authority`.
 
+## Execution checkpoint
+
+- Planning approval committed as `34284de`.
+- Missing-module red observed before implementation. Two additional regressions
+  reproduced vanished required nodes being treated as optional; corrected with
+  explicit missing-target evidence from the shared closure. Chat output unchanged.
+- Isolated Python-policy/workspace-policy/native-Seatbelt/process: 369 passed.
+- Overlapping policy/foundations/final-answer/native-memory/contracts/legacy-loop:
+  391 passed. Includes fixed native self-confinement and fake-session drift tests.
+- Final consolidated invocation of both sets: 726 passed in 8.78s (actual unique
+  invocation count, not a sum). Includes the frozen chat-rendering digest.
+- Independent read-only source review succeeded after fetch-failure retries:
+  no issues found; reviewer ran no tests. Parent compared old/new chat rendering
+  for ordinary/protected fixtures: exact text/parameter match. Frozen ordinary
+  text digest retained as a regression.
+- LiteLLM metadata remains dataless; full suite not rerun after the prior timeout.
+  No hydration/install, service change or push. User listing-test edits untouched.
+
 Native worker, RAM qualification, supervision and CLI remain disabled/pending.

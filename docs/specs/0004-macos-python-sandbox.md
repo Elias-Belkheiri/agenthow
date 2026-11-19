@@ -1,6 +1,6 @@
 # 0004. Standalone macOS Python sandbox foundations
 
-**Status: IN PROGRESS — configuration, protocol, injected-backend lifecycle, native memory-attribute preparation and final-answer helper; native execution is not enabled.**
+**Status: IN PROGRESS — foundations, final-answer helper, Python-worker admission/profile and native memory-attribute preparation; no native worker or CLI is enabled.**
 
 The agreed architecture and staged implementation are in
 [the design](../plans/2026-11-12-macos-python-sandbox-design.md) and
@@ -41,6 +41,45 @@ Fields and supported structural bounds:
 JSON loading reads at most 65536 bytes plus one overflow-detection byte. Invalid
 UTF-8/JSON, duplicate keys, non-finite constants, excessive parser nesting, invalid
 model values and oversized files fail. Filesystem errors propagate to callers.
+
+## Persistent Python authority admission and profile
+
+`agent_smith.sandbox.python_policy.admit_python_policy` freshly admits up to 32
+configured writable directories, explicit private scratch and up to 32 read-only
+runtime roots. Empty configured directories grant only scratch. Roots must be
+existing, safe and disjoint; broad roots, credentials, writable/runtime overlap,
+protected external directory aliases, writable hardlinks and indeterminate
+metadata are refused. Every writable tree is rescanned, including hidden entries.
+It reuses the existing metadata/protection helpers without following ordinary
+symlink trees or reading file contents.
+
+The immutable `PythonPolicy` holds canonical role/path sets, protected-target and
+unlink sets, and critical path/ancestor lstat identities: device, inode, mode,
+owner/group, birth time where available and symlink text/resolution. Explicitly
+admitted missing gcloud suffixes and absent known host credentials are recorded;
+a missing required root/target is not converted to an optional absence. Ordinary
+file contents, unprotected descendant inodes and directory mtime/nlink are not
+fingerprinted. Runtime contents must remain trusted and immutable; this does not
+recursively verify runtime source, ACLs or every possible filesystem attribute.
+
+`revalidate_python_policy(launch)` re-admits original requested spellings and
+compares fresh authority with the immutable launch snapshot, not just profile text.
+Changed roots, critical ancestry/permissions, protected targets or deny sets refuse
+the submission and require a fresh worker. It never updates launch authority,
+restarts a worker or replays code itself. Normal writes/new ordinary files retain
+authority, while a fresh scan still rejects new hardlinks/protected alias hazards.
+The future native backend must call this before every submission; a fake-backend
+lifecycle regression verifies failure before a second exchange and state loss.
+
+The dedicated parameterized default-deny profile permits admitted writable roots,
+read-only interpreter/staged/system runtime and narrow startup support, but grants
+no fork or exec. Credential/.git protections and hardlink denial share the existing
+renderer; chat retains its original process grants and exact approval contract.
+The future trusted bootstrap must self-apply this profile without exec; do not
+launch it using chat's sandbox-exec chain. A fixed isolated Python probe tests
+self-confinement and actual allowed/denied operations. This is not the persistent
+worker, memory qualification or public startup. Host cooperation is still required;
+admission is not race-proof isolation or full descendant containment.
 
 ## Native memory-attribute preparation (not enforcement)
 
@@ -248,8 +287,52 @@ The full-suite import blocker persists: current metadata still marks LiteLLM's
 __init__.py dataless. The earlier full-suite timeout was not rerun for this slice;
 no hydration/install was performed and no full-suite pass is claimed.
 
+### Persistent admission verification
+
+Tests preceded implementation (missing-module red), then two new regressions
+reproduced incorrectly optional missing critical nodes before correction. Current
+isolated policy/workspace-policy/native-Seatbelt/process run: **369 passed**.
+The overlapping policy/final-answer/protocol/session/native-memory/config/contracts/
+legacy-loop run: **391 passed**. Those two counts overlap. A subsequent single
+consolidated invocation of all these tests passed **726 tests**; that is an actual
+consolidated result, not a sum. All runs are isolated, not full-suite verification.
+
+The fixed native probe applied Seatbelt in already-running isolated Python and
+verified allowed writes to both configured roots/scratch; runtime reads; and actual
+outside read/write, runtime write, credential read, .git write, network, fork,
+subprocess-spawn and exec denials. No generated code or memory enforcement was
+involved in that probe. Existing chat regressions passed unchanged.
+
+Commands from `student/`:
+
+```bash
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest --noconftest -q \
+  tests/sandbox/test_python_policy.py tests/sandbox/test_workspace_policy.py \
+  tests/sandbox/test_seatbelt_integration.py tests/sandbox/test_process.py
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest --noconftest -q \
+  tests/sandbox/test_python_policy.py tests/sandbox/test_final_answer.py \
+  tests/sandbox/test_protocol.py tests/sandbox/test_session.py \
+  tests/sandbox/test_native_memory.py tests/sandbox/test_config.py \
+  tests/test_contracts.py tests/loop/test_runner.py
+```
+
+Consolidated command (bash, from `student/`):
+
+```bash
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest --noconftest -q \
+  tests/sandbox/test_{python_policy,workspace_policy,seatbelt_integration,process,final_answer,protocol,session,native_memory,config}.py \
+  tests/test_contracts.py tests/loop/test_runner.py
+```
+
+Independent read-only source review succeeded after provider fetch-failure retries
+and found no issues; reviewer ran no tests. Parent comparison against the original
+compiler at 34284de confirmed identical chat text/parameters for ordinary and
+protected fixtures; the ordinary text digest is retained in a regression test.
+LiteLLM remains dataless, so the previous full-suite import blocker remains;
+no full-suite rerun/hydration/install. User listing-test edits are untouched.
+
 MCP, Linux, the runnable sandbox CLI, persistent worker and native supervision are
 not implemented by this slice. Strict RAM enforcement integration/qualification,
-persistent authority comparison and worker/CLI integration remain gates.
+native admission wiring and worker/CLI integration remain gates.
 Existing chat approval, fail-closed setup and best-effort descendant-cleanup
 limitations are unchanged.

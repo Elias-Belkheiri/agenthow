@@ -165,6 +165,7 @@ def _protection_closure(
     writable: tuple[Path, ...], runtime: tuple[Path, ...],
     nodes: dict[Path, os.stat_result], children: dict[Path, list[Path]], protected: set[Path],
     credentials: set[Path], git: set[Path],
+    missing_targets: set[Path] | None = None,
 ) -> None:
     # Physical identities normalize case/firmlink spellings back to the scanned
     # namespace. Each (node, classification) is visited at most once; an active
@@ -234,6 +235,8 @@ def _protection_closure(
                 try:
                     suffix_info = suffix.lstat()
                 except FileNotFoundError:
+                    if missing_targets is not None:
+                        missing_targets.add(suffix)
                     add_target(suffix, credentials)
                     _protect_ancestors(suffix, writable, protected)
                 else:

@@ -63,6 +63,14 @@ def _compile_policy(policy: WorkspacePolicy) -> SeatbeltProfile:
         key = f'RUNTIME_{index}'
         parameters.append((key, str(root)))
         text += f'\n(allow file-read* file-map-executable (subpath (param "{key}")))\n'
+    text += _compile_protections(policy, parameters)
+    return SeatbeltProfile(text, tuple(parameters))
+
+
+def _compile_protections(policy: WorkspacePolicy,
+                         parameters: list[tuple[str, str]]) -> str:
+    """Shared denial rules only; no root grants or process permissions."""
+    text = ''
     # Share the exact catalogue with admission, including the terminal-template
     # exception and the non-exempt directory/descendant cases.
     filters = '\n    '.join(f'(regex #"{pattern}")' for pattern in _CREDENTIAL_TREES)
@@ -96,7 +104,7 @@ def _compile_policy(policy: WorkspacePolicy) -> SeatbeltProfile:
         key = f'PROTECTED_{index}'
         parameters.append((key, str(directory)))
         text += f'(deny file-write-unlink (literal (param "{key}")))\n'
-    return SeatbeltProfile(text, tuple(parameters))
+    return text
 
 
 def build_seatbelt_profile(
