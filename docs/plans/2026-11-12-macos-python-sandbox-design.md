@@ -72,9 +72,13 @@ Seatbelt authority is fixed at process launch. Configuration changes require a
 new session. Preserve per-submission admission: recheck writable roots before
 sending another execution request. If changed filesystem identities/protected
 aliases require different compiled authority, do not keep using the old worker;
-fail closed and require restart. This is admission filtering under a cooperating
-host contract, not race-proof isolation. Exact identity-comparison mechanics
-must be settled and tested before persistent execution is enabled.
+fail closed and require restart, without replay. The user approved this policy;
+see the [persistent admission plan](2026-11-18-persistent-admission.md) for canonical
+role/target sets plus critical path/ancestor device/inode/type and permission/link
+metadata. Ordinary file edits do not themselves invalidate authority, but every
+submission must rescan for hardlinks/protected aliases. This is admission filtering
+under a cooperating-host contract, not race-proof isolation. Native execution
+remains disabled until the policy is implemented, reviewed and integrated.
 
 ## Lifecycle
 
@@ -200,7 +204,7 @@ qualification must precede generated-code compilation/execution and READY.
 
 This approval supersedes the deferred RAM/startup decision below, not its historical
 observations. Native startup remains disabled; persistent admission comparison
-remains unresolved. Final-answer semantics were approved separately on 2026-11-18.
+and final-answer semantics have separate approved implementation plans.
 The adapter slice alone proves no limit.
 
 **Research update:** See the [2026-11-17 continuation handoff](2026-11-17-sandbox-session-handoff.md).

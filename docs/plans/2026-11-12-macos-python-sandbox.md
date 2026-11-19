@@ -208,10 +208,13 @@ Follow the [native memory adapter plan](2026-11-18-native-memory-adapter.md) for
 first non-executing slice. Public/native execution remains gated on real qualification,
 trusted bootstrap readiness, and Steps 2–3 below. No helper is authorized.
 
-**Step 2:** settle persistent admission mechanics. Compare fresh admitted authority
-against the launch snapshot before each submission; reject/restart when identity
-or protected-target changes make the launch profile stale. No cached admission,
-unconfined fallback, broad read grants or claims of race-proof enforcement.
+**Step 2 — revalidation policy approved:** freshly rescan and compare admitted
+authority against the immutable launch snapshot before every submission. Refuse
+changed roots/protected targets/critical ancestry and require a fresh worker,
+without replay. Fingerprint canonical role/path sets plus critical identities,
+permissions and symlink resolution, not just profile text; normal file edits are
+not authority changes. Follow the [persistent admission plan](2026-11-18-persistent-admission.md).
+No cached admission, unconfined fallback, broad grants or race-proof claims.
 
 **Step 3 — final-answer behavior approved 2026-11-18:** accept one exact builtin
 string per submission, capped at 65536 UTF-8 bytes; no coercion. Repeated calls
