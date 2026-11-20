@@ -62,6 +62,32 @@ def validate_confined(message: dict, nonce: str) -> None:
         raise ProtocolError('bootstrap nonce mismatch')
 
 
+def validate_activation(message: dict, nonce: str) -> dict:
+    _header(message, 'activate', {'version', 'type', 'nonce', 'authorized_imports',
+        'allowed_directories', 'max_code_bytes', 'max_stdout_bytes', 'max_stderr_bytes'})
+    if type(message['nonce']) is not str or message['nonce'] != nonce:
+        raise ProtocolError('activation nonce mismatch')
+    patterns = message['authorized_imports']
+    if type(patterns) is not list or len(patterns) > 512:
+        raise ProtocolError('invalid authorized imports')
+    pattern = re.compile(r'[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*(?:\.\*)?')
+    for item in patterns:
+        _text(item, 256)
+        if pattern.fullmatch(item) is None: raise ProtocolError('invalid import pattern')
+    if len(set(patterns)) != len(patterns): raise ProtocolError('duplicate imports')
+    directories = message['allowed_directories']
+    if type(directories) is not list or len(directories) > 32:
+        raise ProtocolError('invalid activation directories')
+    for path in directories: _path(path)
+    if len(set(directories)) != len(directories): raise ProtocolError('duplicate directories')
+    for field, ceiling in (('max_code_bytes', 1048576),
+                           ('max_stdout_bytes', 16777216), ('max_stderr_bytes', 16777216)):
+        if type(message[field]) is not int or not 1 <= message[field] <= ceiling:
+            raise ProtocolError('invalid activation limit')
+    encode_frame(message, max_frame_bytes=MAX_SETUP_BYTES)
+    return dict(message)
+
+
 def validate_qualification(message: dict, nonce: str) -> dict:
     _header(message, 'qualify_memory', {'version', 'type', 'nonce', 'allocation_mb'})
     if type(message['nonce']) is not str or message['nonce'] != nonce:
@@ -98,8 +124,8 @@ def read_message(stream) -> dict:
     return messages[0]
 
 
-def write_message(stream, message: dict) -> None:
-    data = encode_frame(message, max_frame_bytes=MAX_SETUP_BYTES)
+def write_message(stream, message: dict, *, max_frame_bytes=MAX_SETUP_BYTES) -> None:
+    data = encode_frame(message, max_frame_bytes=max_frame_bytes)
     view = memoryview(data)
     offset = 0
     while offset < len(view):

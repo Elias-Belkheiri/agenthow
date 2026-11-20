@@ -21,7 +21,7 @@ contracts/evidence remain in `docs/specs/0004-macos-python-sandbox.md`.
 - [x] Fatal memory spawn attributes, exclusive child ownership/kernel exit reasons.
 - [x] Fixed source staging and actual self-confinement barrier (72c5b0b).
 - [x] A. Per-requested-budget memory qualification and bounded native transport.
-- [ ] B. Confined persistent worker, activation/READY and native backend port.
+- [x] B. Confined persistent worker, activation/READY and native backend port.
 - [ ] C. Multiline CLI/package entry point, usage and failure/reset feedback.
 - [ ] D. Independent final review, consolidated/native/full regression matrix.
 
@@ -93,6 +93,12 @@ Tests first: actual persistence/ordinary errors/import/file denials/completeness
 output flood/raw corruption, timeout/cancel/memory partial output and reset, control
 flow, admission drift, setup refusal/forged markers, no pre-activation execution,
 small budgets never silently increased. Commit reviewed verified B.
+
+B review reproduced and fixed four framing/ownership/deadline defects and a further
+pre-callback cleanup-ownership variant with red native regressions. Follow-up
+read-only reviews found these resolved. Worker/session/spawn/activation focused
+run:87 passed. Actual kernel memory death/reset, timeout/cancel, OS denials, fresh
+admission, final answers and control-flow cleanup are covered. No reviewer ran tests.
 
 ## C — expose testable CLI
 

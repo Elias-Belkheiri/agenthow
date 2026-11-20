@@ -14,7 +14,7 @@ class FakeBackend:
         self.on_exchange = None
         self.on_close = None
 
-    def start(self):
+    def start(self, *, timeout_seconds=30):
         self.calls.append('start')
         if self.failure == 'start':
             raise OSError('fixture setup failure')

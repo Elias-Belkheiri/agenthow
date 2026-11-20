@@ -157,7 +157,7 @@ def test_admission_drift_stops_session_before_any_second_exchange(roots):
     class Backend:
         exchanges = 0
         closed = False
-        def start(self):
+        def start(self, *, timeout_seconds=30):
             pass  # lifecycle seam only; no native/default backend is enabled
         def admit(self):
             revalidate_python_policy(launch)

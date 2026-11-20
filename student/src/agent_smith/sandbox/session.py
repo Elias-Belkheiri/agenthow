@@ -1,8 +1,8 @@
 """Authority-neutral persistent session controller over an injected trusted port.
 
-There is deliberately no default/native backend and no generated-code execution
-here. A future backend must implement admitted, probed confinement and approved
-resource enforcement; this controller cannot establish those properties itself.
+There is no implicit backend and no generated-code execution here. The explicit
+native_session factory supplies qualified native execution; this controller alone
+cannot establish confinement or resource enforcement.
 """
 
 from dataclasses import replace
@@ -31,11 +31,11 @@ class PersistentBackend(Protocol):
 
     start must establish approved isolation; admit must freshly revalidate before
     each submission. exchange owns bounded I/O/deadlines; close is bounded and
-    best-effort, not a guarantee of descendant quiescence. No implementation of
-    this port is supplied by this foundational slice.
+    best-effort, not a guarantee of descendant quiescence. NativeBackend supplies
+    this port explicitly, never through a legacy/unconfined fallback.
     """
 
-    def start(self) -> None: ...
+    def start(self, *, timeout_seconds: float) -> None: ...
     def admit(self) -> None: ...
     def exchange(self, request: dict, *, timeout_seconds: float) -> SandboxExecution: ...
     def close(self) -> None: ...
@@ -70,6 +70,7 @@ class SandboxSession:
     def __init__(self, factory: Callable[[], PersistentBackend], *,
                  max_code_bytes: int = 65536, max_stdout_bytes: int = 65536,
                  max_stderr_bytes: int = 65536,
+                 default_timeout_seconds: float = 30, max_timeout_seconds: float = 300,
                  clock: Callable[[], float] = time.monotonic,
                  cancelled: Callable[[], bool] = lambda: False):
         if not callable(factory) or not callable(clock) or not callable(cancelled):
@@ -79,6 +80,11 @@ class SandboxSession:
                                (max_stderr_bytes, MAX_OUTPUT_BYTES)):
             if type(value) is not int or not 0 < value <= maximum:
                 raise ValueError('invalid session byte limit')
+        if (type(default_timeout_seconds) not in (int, float)
+                or type(max_timeout_seconds) not in (int, float)
+                or not 0 < default_timeout_seconds <= max_timeout_seconds <= 300):
+            raise ValueError('invalid default/maximum timeout')
+        self._default_timeout, self._max_timeout = default_timeout_seconds, max_timeout_seconds
         self._factory, self._clock, self._cancelled = factory, clock, cancelled
         self._code_cap = max_code_bytes
         self._stdout_cap, self._stderr_cap = max_stdout_bytes, max_stderr_bytes
@@ -127,10 +133,10 @@ class SandboxSession:
         finally:
             self._busy = False
 
-    def execute(self, code: str, *, timeout_seconds: float = 30) -> SandboxExecution:
+    def execute(self, code: str, *, timeout_seconds: float | None = None) -> SandboxExecution:
         return self._submit('execute', code, timeout_seconds)
 
-    def check_complete(self, code: str, *, timeout_seconds: float = 30) -> SandboxExecution:
+    def check_complete(self, code: str, *, timeout_seconds: float | None = None) -> SandboxExecution:
         return self._submit('check_complete', code, timeout_seconds)
 
     def _validate(self, outcome: SandboxExecution, operation: str) -> None:
@@ -188,8 +194,10 @@ class SandboxSession:
             raise RuntimeError('session is running')
         if self._state is SessionState.CLOSED:
             raise RuntimeError('session is closed')
+        if timeout_seconds is None:
+            timeout_seconds = self._default_timeout
         if (type(timeout_seconds) not in (int, float) or not math.isfinite(timeout_seconds)
-                or not 0 < timeout_seconds <= 300):
+                or not 0 < timeout_seconds <= self._max_timeout):
             raise ValueError('timeout must be finite and in (0, 300]')
         request = make_request(self._request_id + 1, operation, code, max_code_bytes=self._code_cap)
         self._request_id += 1
@@ -211,7 +219,7 @@ class SandboxSession:
             if self._backend is None:
                 self._backend = self._factory()
                 checkpoint()
-                self._backend.start()
+                self._backend.start(timeout_seconds=deadline - self._clock())
                 reset = self._generation > 0
                 self._generation += 1
             checkpoint()

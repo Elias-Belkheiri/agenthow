@@ -1,6 +1,6 @@
 # 0004. Standalone macOS Python sandbox foundations
 
-**Status: IN PROGRESS — staged self-confinement/setup barrier plus foundations, policy and native ownership; no execution-ready persistent backend or sandbox CLI is enabled.**
+**Status: Qualified native persistent Python API implemented; CLI/final acceptance tracked in the [completion checklist](../plans/2026-11-20-sandbox-completion.md). Native macOS only, private APIs, trusted-local limitations.**
 
 The agreed architecture and staged implementation are in
 [the design](../plans/2026-11-12-macos-python-sandbox-design.md) and
@@ -178,12 +178,13 @@ regular single-link no-follow fixture contents. Missing files/unrelated errors,
 no-op confinement and a failed allowed control do not count as successful setup.
 A broad ineffective profile is refused despite native API success.
 
-After emitting `confined`, the bootstrap accepts only a strict bootstrap_close
-frame. It never imports task/provider modules, compiles generated code, offers an
-execute op or emits READY. EOF/unexpected execute packets fail without running
-submitted source. Diagnostics are fixed bounded text, not arbitrary exception or
-native error contents. Production memory qualification and qualified activation
-must be implemented before this barrier may be extended to execution. See the
+After emitting `confined`, only trusted startup commands are accepted: close,
+fixed bounded qualification, or nonce-bound activation. Raw execute packets still
+fail before activation without compiling source. The qualified parent alone sends
+activation after both same-budget probes; worker initialization then emits READY.
+No provider modules or credentials are loaded. Diagnostics are fixed bounded text,
+not arbitrary exception/native error contents. The confined marker alone is never
+execution readiness. See the
 [staged-bootstrap plan](../plans/2026-11-20-staged-bootstrap.md).
 
 ## Per-budget qualification and parent transport
@@ -206,6 +207,45 @@ partial output and destroy session state; worker result schemas cannot assert th
 Startup is still not execution-ready in slice A. Focused verification:186 passed,
 including real32/64/512 MiB probes; independent read-only review found no issues.
 The full suite will be rerun after remaining worker integration.
+
+## Qualified native execution API
+
+`native_session.create_native_session(config, cancelled=...)` explicitly constructs
+SandboxSession with a frozen settings snapshot and NativeBackend factory. Every new
+worker generation runs the same-budget fatal/control qualification, verifies live
+confinement fixtures, sends nonce-bound validated activation, then checks exact
+READY. No cached qualification, source compilation, task imports or generated
+execution in the parent. Startup receives the remaining submission timeout; cleanup
+retry time consumes that same allowance, with checkpoints before each native launch.
+Synchronous metadata/kernel stalls and bounded cleanup grace remain non-hard-real-time.
+
+The worker owns one namespace and compiles only after confinement/activation.
+Multiline completeness is supervised there; ordinary errors retain prior mutations.
+Expressions display through bounded stream writers, and classes/functions/imports
+persist. Guarded imports match explicit names/subtree patterns even for cached
+modules; controlled open rejects descriptors/custom openers and resolves within
+configured directories. Empty directories disable direct open. Relative paths use
+the first configured directory; private HOME/TMPDIR remain scratch. Guards are
+interface defense in depth, not CPython object-graph isolation; Seatbelt independently
+denies filesystem/credential/network/fork/exec authority. Worker reports remain
+untrusted data and do not establish quiescence or grant parent permissions.
+
+Parent transport bounds partial stdin writes, decoded stdout/stderr, raw stderr,
+frames, total wire and event counts. Idle output/exit refuses the next request.
+Timeout/cancel/output/protocol/memory/crash failures retain validated partial output,
+kill/cleanup best-effort, lose namespace and never replay code. A fresh admitted,
+qualified worker is required on the next request, with explicit reset feedback.
+Only a confirmed native kernel reason authorizes memory_limit; unknown SIGKILL is
+worker_crash. Control-flow terminal data plus clean worker exit propagates tagged
+SystemExit/KeyboardInterrupt only after cleanup; malformed trailing frames preserve
+partial output as protocol_error. Final-answer events use the normal2MiB execution
+frame ceiling so valid64KiB strings remain valid after JSON escaping.
+
+Higher-level child ownership is registered before the native spawn context yields.
+Any unreaped cleanup failure (not only timeout) carries its owner; pending ownership
+and staging are retained and replacement startup retries/refuses until cleanup can
+complete. No recycled PID is signalled. This is not a full containment/quiescence
+guarantee; the documented exclusive-reaper/cooperating-host assumptions remain.
 
 ## Data protocol contract
 
@@ -265,10 +305,11 @@ is unchanged. See the [approved final-answer plan](../plans/2026-11-18-final-ans
 ## Injected-backend session contract
 
 `agent_smith.sandbox.session.SandboxSession` requires a trusted backend factory;
-there is no default backend, persistent native adapter, or legacy-executor fallback.
+there is no implicit default backend or legacy fallback. The explicit qualified
+native_session factory now supplies the native adapter.
 This slice tests lifecycle through fakes, not actual isolation. `execute` and
 `check_complete` send validated source as data; they never compile or execute it
-in the parent. A future backend must implement `start`, fresh `admit`, deadline-
+in the parent. A backend must implement `start(timeout_seconds=...)`, fresh `admit`, deadline-
 bounded `exchange`, and bounded best-effort `close`.
 
 NEW/DEAD sessions establish a fresh backend before submission. Every submission
@@ -488,8 +529,8 @@ package-import test and four cases in the user's two untouched listing-test file
 No unrelated fixes, installs, hydration, global settings or publication occurred.
 No full-suite pass is claimed.
 
-MCP, Linux, the runnable sandbox CLI, persistent worker and persistent native
-supervision are not implemented by this slice. Strict RAM enforcement qualification,
-native admission wiring and worker/CLI integration remain gates.
+The explicit native API now implements qualified persistent execution/supervision.
+CLI exposure and final regression acceptance are tracked in the completion checklist.
+MCP, Linux, benchmark wiring and live providers remain deferred.
 Existing chat approval, fail-closed setup and best-effort descendant-cleanup
 limitations are unchanged.

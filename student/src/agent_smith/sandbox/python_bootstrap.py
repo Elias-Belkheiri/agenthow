@@ -1,7 +1,7 @@
-"""Fixed stdlib startup ONLY: self-confine, probe, then accept close only.
+"""Fixed stdlib startup: self-confine, then bounded probe or parent activation.
 
-No user-code parsing/compilation, worker execution, READY or memory claim here.
-The parent must supervise setup deadlines and later qualification/activation.
+The parent must qualify the configured budget before nonce-bound activation.
+No generated source is parsed before confinement and that trusted activation.
 """
 
 import ctypes
@@ -15,7 +15,7 @@ if __name__ == '__main__':
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from agent_smith.sandbox.bootstrap_protocol import (
-    read_message, validate_close, validate_setup, validate_qualification, write_message,
+    read_message, validate_close, validate_setup, validate_qualification, validate_activation, write_message,
 )
 
 
@@ -69,12 +69,18 @@ def main(stdin=None, stdout=None, stderr=None) -> int:
         _apply_seatbelt(setup['profile'], setup['parameters'])
         _probe(setup)
         write_message(stdout, {'version': 1, 'type': 'confined', 'nonce': setup['nonce']})
-        # Explicit pre-execution barrier. No execution op, dynamic import, codeop,
-        # readiness flag or callback into task code is available in this slice.
+        # Only the trusted parent can choose a fixed qualifier or activation.
+        # The execution loop cannot dispatch startup/policy-update messages.
         command = read_message(stdin)
         if command.get('type') == 'qualify_memory':
             from agent_smith.sandbox.memory_probe import run_probe
             run_probe(validate_qualification(command, setup['nonce']), stdout)
+        elif command.get('type') == 'activate':
+            from agent_smith.sandbox.python_worker import Worker
+            config = validate_activation(command, setup['nonce'])
+            worker = Worker(config, stdout)
+            write_message(stdout, {'version': 1, 'type': 'ready', 'nonce': setup['nonce']})
+            worker.run(stdin)
         else:
             validate_close(command)
         return 0

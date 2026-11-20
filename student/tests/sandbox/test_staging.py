@@ -31,6 +31,7 @@ def test_only_fixed_sources_and_empty_initializers_are_frozen_and_disjoint(roots
             'agent_smith/__init__.py', 'agent_smith/sandbox/__init__.py',
             'agent_smith/sandbox/protocol.py', 'agent_smith/sandbox/bootstrap_protocol.py',
             'agent_smith/sandbox/python_bootstrap.py', 'agent_smith/sandbox/memory_probe.py',
+            'agent_smith/sandbox/python_worker.py', 'agent_smith/sandbox/final_answer.py',
         }
         assert (root / 'agent_smith/__init__.py').read_bytes() == b''
         for path in root.rglob('*'):

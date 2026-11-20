@@ -260,7 +260,7 @@ def _vector(values):
 
 @contextmanager
 def spawn_bootstrap(*, policy: PythonPolicy, bootstrap: Path,
-                    max_memory_mb: int) -> Iterator[_OwnedChild]:
+                    max_memory_mb: int, on_owned=None) -> Iterator[_OwnedChild]:
     """Spawn ONLY trusted admitted bootstrap source; not a confined-user-code API.
 
     Caller must send bounded setup data, verify actual confinement/enforcement,
@@ -304,7 +304,15 @@ def spawn_bootstrap(*, policy: PythonPolicy, bootstrap: Path,
                 resource.close()
             except BaseException as exc:
                 if failure is None:
-                    failure = exc
+                    if resource is child and not child._reaped and not isinstance(exc, NativeCleanupError):
+                        # Every unconfirmed cleanup failure must carry ownership,
+                        # not only the timeout path. The higher owner may not yet
+                        # have received its pre-yield callback.
+                        retained = NativeCleanupError(child)
+                        retained.__cause__ = exc
+                        failure = retained
+                    else:
+                        failure = exc
         try:
             _close_fds(fds)
         except BaseException as exc:
@@ -339,6 +347,11 @@ def spawn_bootstrap(*, policy: PythonPolicy, bootstrap: Path,
                 child = _OwnedChild(pid.value, streams, queue, query)
                 child._watch()
         _close_fds(fds)  # Parent never retains the child-side pipe ends.
+        # Register with a higher-level owner BEFORE context entry returns. If an
+        # interrupt prevents registration, this context still owns cleanup and
+        # retains unconfirmed ownership through NativeCleanupError.
+        if on_owned is not None:
+            on_owned(child)
         yield child
     except BaseException as primary:
         try:
