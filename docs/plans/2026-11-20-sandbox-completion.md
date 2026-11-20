@@ -20,7 +20,7 @@ contracts/evidence remain in `docs/specs/0004-macos-python-sandbox.md`.
 - [x] Multi-root policy and identity-aware fresh admission.
 - [x] Fatal memory spawn attributes, exclusive child ownership/kernel exit reasons.
 - [x] Fixed source staging and actual self-confinement barrier (72c5b0b).
-- [ ] A. Per-requested-budget memory qualification and bounded native transport.
+- [x] A. Per-requested-budget memory qualification and bounded native transport.
 - [ ] B. Confined persistent worker, activation/READY and native backend port.
 - [ ] C. Multiline CLI/package entry point, usage and failure/reset feedback.
 - [ ] D. Independent final review, consolidated/native/full regression matrix.
@@ -60,6 +60,10 @@ Tests first: new unit/native qualification, thread retention, removal failure,
 ineffective/unknown kill, partial I/O, floods and cancellation. Update parent-only
 memory_limit statuses with red regressions; worker cannot assert that status.
 Commit A with tests/docs after review; retain public execution barrier until B.
+
+A verification: 186 focused tests passed, including actual 32/64/512 MiB threaded
+fatal/control probes and mutation refusal; independent read-only review found no
+issues (reviewer ran no tests). Public execution remains gated until B.
 
 ## B — activate only after qualification, then execute inside confinement
 

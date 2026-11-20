@@ -186,6 +186,27 @@ native error contents. Production memory qualification and qualified activation
 must be implemented before this barrier may be extended to execution. See the
 [staged-bootstrap plan](../plans/2026-11-20-staged-bootstrap.md).
 
+## Per-budget qualification and parent transport
+
+`qualification.qualify_budget` now runs sequential self-confined fixed two-thread
+probes through the frozen runtime/spawn chain for the actual configured budget.
+Runtime-supported budgets are **32..512 physical-footprint MiB**; other structurally
+valid config values refuse startup without clamping. Control cap is budget+128 MiB;
+both children retain/touch budget+32 MiB. At most640 MiB cap is used. Both limit
+removal and raising attempts must return KERN_NO_ACCESS before allocation. Require
+control completion and actual-budget SIGKILL with kernel namespace1/code7, exact
+nonce-linked events, no parent kill/timeout or guessed worker-asserted reason.
+This is same-path/same-budget enforcement evidence, not a privileged parent readback
+of the live ledger, cross-platform certification or a zero-overshoot guarantee.
+
+`native_transport.NativeTransport` supervises partial nonblocking pipe I/O with
+bounded incremental callbacks, wire ceilings, cancellation/deadlines and exit
+observation/diagnosis before reap. Parent `memory_limit` failures preserve bounded
+partial output and destroy session state; worker result schemas cannot assert them.
+Startup is still not execution-ready in slice A. Focused verification:186 passed,
+including real32/64/512 MiB probes; independent read-only review found no issues.
+The full suite will be rerun after remaining worker integration.
+
 ## Data protocol contract
 
 `agent_smith.sandbox.protocol` is stdlib-only. It encodes JSON objects as a

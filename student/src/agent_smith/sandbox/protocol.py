@@ -266,6 +266,10 @@ class EventCollector:
         self._sealed = False
         self._failed = False
 
+    @property
+    def terminal_received(self) -> bool:
+        return self._terminal is not None and not self._failed
+
     def _account(self, data: bytes) -> None:
         if self._sealed or self._failed or type(data) is not bytes:
             raise ProtocolError('closed collector or invalid input')
@@ -369,7 +373,7 @@ class EventCollector:
                                 control_flow=terminal.control_flow)
 
     def failure(self, status: str, error: str) -> SandboxExecution:
-        if status not in ('timeout', 'output_limit', 'worker_crash', 'protocol_error', 'cancelled'):
+        if status not in ('memory_limit', 'timeout', 'output_limit', 'worker_crash', 'protocol_error', 'cancelled'):
             raise ProtocolError('invalid parent failure status')
         _text_bytes(error, MAX_ERROR_BYTES)
         self._sealed = True

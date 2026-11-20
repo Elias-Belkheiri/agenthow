@@ -20,7 +20,7 @@ from .python_policy import PythonPolicy, admit_python_policy
 from .workspace_policy import SYSTEM_RUNTIME, _overlaps
 
 _SOURCE_DIR = Path(__file__).resolve().parent
-_SOURCES = ('protocol.py', 'bootstrap_protocol.py', 'python_bootstrap.py')
+_SOURCES = ('protocol.py', 'bootstrap_protocol.py', 'python_bootstrap.py', 'memory_probe.py')
 MAX_SOURCE_BYTES = 65536
 CANARY_BYTES = b'agenthoe-outside-canary-v1'
 

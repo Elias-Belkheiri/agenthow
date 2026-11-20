@@ -62,6 +62,16 @@ def validate_confined(message: dict, nonce: str) -> None:
         raise ProtocolError('bootstrap nonce mismatch')
 
 
+def validate_qualification(message: dict, nonce: str) -> dict:
+    _header(message, 'qualify_memory', {'version', 'type', 'nonce', 'allocation_mb'})
+    if type(message['nonce']) is not str or message['nonce'] != nonce:
+        raise ProtocolError('qualification nonce mismatch')
+    amount = message['allocation_mb']
+    if type(amount) is not int or not 1 <= amount <= 544:
+        raise ProtocolError('qualification allocation outside bounded support')
+    return dict(message)
+
+
 def validate_close(message: dict) -> None:
     _header(message, 'bootstrap_close', {'version', 'type'})
 

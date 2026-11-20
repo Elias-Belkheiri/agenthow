@@ -85,7 +85,7 @@ def test_completeness_never_compiles_in_parent(status, monkeypatch):
     assert session.state is SessionState.READY
 
 
-@pytest.mark.parametrize('status', ['timeout', 'output_limit', 'worker_crash',
+@pytest.mark.parametrize('status', ['memory_limit', 'timeout', 'output_limit', 'worker_crash',
                                    'protocol_error', 'cancelled'])
 @pytest.mark.parametrize('operation', ['execute', 'check_complete'])
 def test_destructive_result_invalidates_and_never_replays(status, operation):

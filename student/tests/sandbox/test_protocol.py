@@ -42,6 +42,16 @@ def test_successful_result_may_publish_bounded_final_answer(answer):
     assert result.status == 'completed' and result.final_answer == answer
 
 
+def test_parent_memory_failure_preserves_partial_output_but_worker_cannot_claim_it():
+    collector = EventCollector(1)
+    collector.feed(encode_frame(message('stdout', text='partial')))
+    result = collector.failure('memory_limit', 'confirmed kernel reason')
+    assert result.status == 'memory_limit' and result.state_lost and result.stdout == 'partial'
+    with pytest.raises(ProtocolError):
+        EventCollector(1).feed(encode_frame(message('result', status='memory_limit',
+                                                   error='claimed', final_answer=None)))
+
+
 def wire(text):
     data = text.encode('utf-8')
     return struct.pack('!I', len(data)) + data

@@ -46,7 +46,7 @@ class _Stopped(Exception):
         self.status = status
 
 
-_FAILURES = frozenset({'timeout', 'output_limit', 'worker_crash', 'protocol_error', 'cancelled'})
+_FAILURES = frozenset({'memory_limit', 'timeout', 'output_limit', 'worker_crash', 'protocol_error', 'cancelled'})
 
 
 def _bounded_text(value: object, maximum: int) -> None:
