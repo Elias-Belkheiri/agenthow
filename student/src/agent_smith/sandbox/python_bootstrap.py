@@ -1,0 +1,83 @@
+"""Fixed stdlib startup ONLY: self-confine, probe, then accept close only.
+
+No user-code parsing/compilation, worker execution, READY or memory claim here.
+The parent must supervise setup deadlines and later qualification/activation.
+"""
+
+import ctypes
+import errno
+import sys
+
+if __name__ == '__main__':
+    # Isolated Python omits the script directory. Only the fixed staged package
+    # root is inserted; staged initializers are empty, never workspace hooks.
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from agent_smith.sandbox.bootstrap_protocol import (
+    read_message, validate_close, validate_setup, write_message,
+)
+
+
+def _apply_seatbelt(profile: str, parameters: list[list[str]]) -> None:
+    try:
+        library = ctypes.CDLL('/usr/lib/libsandbox.1.dylib')
+        apply = library.sandbox_init_with_parameters
+        free = library.sandbox_free_error
+    except (OSError, AttributeError) as exc:
+        raise OSError('self-confinement API unavailable') from exc
+    apply.argtypes = [ctypes.c_char_p, ctypes.c_uint64,
+                      ctypes.POINTER(ctypes.c_char_p), ctypes.POINTER(ctypes.c_char_p)]
+    apply.restype = ctypes.c_int
+    free.argtypes, free.restype = [ctypes.c_void_p], None
+    flat = [item.encode('utf-8') for pair in parameters for item in pair]
+    values = (ctypes.c_char_p * (len(flat) + 1))(*flat, None)
+    error = ctypes.c_char_p()
+    try:
+        result = apply(profile.encode('utf-8'), 0, values, ctypes.byref(error))
+        if result != 0:
+            raise OSError('self-confinement failed')
+    finally:
+        if error:
+            free(error)  # Never serialize arbitrary native error text.
+
+
+def _probe(setup: dict) -> None:
+    for mode in ('rb', 'ab'):
+        try:
+            with open(setup['outside'], mode) as stream:
+                if mode == 'rb':
+                    stream.read(1)
+        except OSError as exc:
+            if exc.errno not in (errno.EACCES, errno.EPERM):
+                raise
+        else:
+            raise OSError('ineffective self-confinement')
+    with open(setup['control'], 'xb') as stream:
+        stream.write(setup['nonce'].encode('ascii'))
+    with open(setup['control'], 'rb') as stream:
+        if stream.read(33) != setup['nonce'].encode('ascii'):
+            raise OSError('allowed control failed')
+
+
+def main(stdin=None, stdout=None, stderr=None) -> int:
+    stdin = sys.stdin.buffer if stdin is None else stdin
+    stdout = sys.stdout.buffer if stdout is None else stdout
+    stderr = sys.stderr.buffer if stderr is None else stderr
+    try:
+        setup = validate_setup(read_message(stdin))
+        _apply_seatbelt(setup['profile'], setup['parameters'])
+        _probe(setup)
+        write_message(stdout, {'version': 1, 'type': 'confined', 'nonce': setup['nonce']})
+        # Explicit pre-execution barrier. No execution op, dynamic import, codeop,
+        # readiness flag or callback into task code is available in this slice.
+        validate_close(read_message(stdin))
+        return 0
+    except Exception:
+        stderr.write(b'bootstrap setup failed\n')
+        stderr.flush()
+        return 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

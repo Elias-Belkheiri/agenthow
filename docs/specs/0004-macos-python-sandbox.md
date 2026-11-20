@@ -1,6 +1,6 @@
 # 0004. Standalone macOS Python sandbox foundations
 
-**Status: IN PROGRESS — foundations, policy, memory attributes and direct-spawn child ownership; no persistent native session or sandbox CLI is enabled.**
+**Status: IN PROGRESS — staged self-confinement/setup barrier plus foundations, policy and native ownership; no execution-ready persistent backend or sandbox CLI is enabled.**
 
 The agreed architecture and staged implementation are in
 [the design](../plans/2026-11-12-macos-python-sandbox-design.md) and
@@ -100,8 +100,9 @@ mutate it or retain native pointer copies.
 
 This changes no limit on the parent and launches no process. Neither setter
 success nor the native attribute smoke test proves enforcement. A separate native
-direct-spawn ownership seam now has real kernel-reason probes (below); staged worker
-self-confinement/readiness and repeatable production qualification remain pending.
+direct-spawn ownership seam now has real kernel-reason probes (below), and staged
+self-confinement is implemented. Qualified readiness and repeatable production
+memory qualification remain pending.
 No existing chat launch/approval behavior changes, no legacy fallback is introduced, and no aggregate-tree/zero-overshoot
 claim is made. See the [approved adapter plan](../plans/2026-11-18-native-memory-adapter.md).
 
@@ -145,8 +146,45 @@ control completed 96 MiB touched allocations after self-applied confinement; 32/
 MiB probes were killed with confirmed kernel reason 1/7 and preserved bounded
 partial output. These are single-host feasibility/regression results, not automatic
 production qualification, zero overshoot, aggregate-tree limits or public startup.
-A staged bootstrap/readiness protocol, persistent supervision, sustained/threaded
-qualification/limit-removal checks, parent failure mapping and CLI remain pending.
+A close-only staged setup/confinement protocol is implemented below. Qualified
+readiness, persistent supervision, sustained/threaded qualification/limit-removal,
+parent failure mapping and CLI remain pending.
+
+## Staged startup barrier (not execution-ready)
+
+`staging.stage_bootstrap` validates configured roots and interpreter installation,
+then creates a private parent-owned runtime outside writable roots. It copies only
+protocol.py, bootstrap_protocol.py and python_bootstrap.py, with empty package
+initializers. Sources are bounded regular single-link files, not symlinks/dataless
+placeholders. Files are frozen to 0400, directories to 0500. The original scratch
+spelling is retained for identity-aware revalidation, including alias retargeting.
+Same-user hostile host mutation is still excluded; source staging is not code signing.
+Caller must close children before stage cleanup, which attempts all owned trees
+and preserves primary errors/interrupts without claiming descendant quiescence.
+
+`bootstrap_protocol` accepts strict framed setup data capped at 256 KiB, with a 64 KiB
+profile, up to 1024 unique uppercase-identifier parameter pairs and bounded UTF-8
+values/absolute fixture paths. Oversized policy refuses setup without dropping
+deny rules. The parent chooses every profile/path; none is model authority.
+Nonce-linked `{version:1,type:confined,nonce}` is explicitly not READY, a memory
+claim or permission update. Split reads/short writes are handled; partial/invalid
+frames fail closed. Parent supervision must eventually bound slow/blocking I/O.
+
+Isolated staged Python inserts only its fixed runtime import root, applies
+sandbox_init_with_parameters in-process without exec, frees native error buffers,
+and verifies real outside read/append denial (EPERM/EACCES only) plus allowed
+control write/read. Parent separately checks marker identity and fixed, bounded,
+regular single-link no-follow fixture contents. Missing files/unrelated errors,
+no-op confinement and a failed allowed control do not count as successful setup.
+A broad ineffective profile is refused despite native API success.
+
+After emitting `confined`, the bootstrap accepts only a strict bootstrap_close
+frame. It never imports task/provider modules, compiles generated code, offers an
+execute op or emits READY. EOF/unexpected execute packets fail without running
+submitted source. Diagnostics are fixed bounded text, not arbitrary exception or
+native error contents. Production memory qualification and qualified activation
+must be implemented before this barrier may be extended to execution. See the
+[staged-bootstrap plan](../plans/2026-11-20-staged-bootstrap.md).
 
 ## Data protocol contract
 
@@ -401,6 +439,33 @@ legacy regex fixture, readiness subprocess local-package import issue, and four
 cases in the two untouched user-modified listing-test files. The skip is legacy
 macOS RLIMIT_AS; the warning is the SDK Pydantic ReadOnly qualifier. No unrelated
 fixture/code changes, installs or global environment changes were made.
+
+### 2026-11-20 staged-bootstrap verification
+
+Three missing-module red imports preceded implementation. Added regressions
+reproduced custom message-type equality and loss of original scratch-alias spelling
+before correction. Focused protocol/staging/bootstrap tests: **79 passed**.
+The consolidated isolated command below passed **860 tests in 9.54s**:
+
+```bash
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest --noconftest -q \
+  tests/sandbox/test_{bootstrap_protocol,staging,python_bootstrap}.py \
+  tests/sandbox/test_{native_spawn,python_policy,workspace_policy,seatbelt_integration,process,final_answer,protocol,session,native_memory,config}.py \
+  tests/test_contracts.py tests/loop/test_runner.py
+```
+
+Native tests confirm real staged self-confinement and marker/fixture evidence,
+ineffective-profile refusal, failed control/EOF handling, and rejection of execute
+packets both before setup and at the confinement barrier. Sources remain frozen
+even if application source changes; parent cleanup attempts all owned trees and
+preserves primary exceptions. This is not execution readiness or memory qualification.
+Independent read-only source review found no issues; reviewer did not run tests.
+
+The standard full suite completed with **1283 passed, 6 failed, 1 skipped, 1 warning
+in 27.60s**. The failures remain the documented legacy regex, readiness subprocess
+package-import test and four cases in the user's two untouched listing-test files.
+No unrelated fixes, installs, hydration, global settings or publication occurred.
+No full-suite pass is claimed.
 
 MCP, Linux, the runnable sandbox CLI, persistent worker and persistent native
 supervision are not implemented by this slice. Strict RAM enforcement qualification,

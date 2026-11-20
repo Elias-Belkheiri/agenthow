@@ -88,6 +88,22 @@ Failures emit a fixed bounded diagnostic, not config/exception/secret text.
    and this checkpoint. Inspect working/cached diffs and cached whitespace, stage
    explicit relevant paths and commit `feat: stage and self-confine trusted Python bootstraps`.
 
+## Execution checkpoint
+
+- Plan committed as `ae22c0f`. Three missing-module red imports observed before code.
+- Exact message-type regression reproduced custom equality invocation before fix.
+- Scratch-alias regression reproduced staging losing the original configured
+  spelling; rebuilt policies now preserve it for fresh revalidation.
+- Focused setup/staging/bootstrap: 79 passed. Actual consolidated isolated
+  matrix: 860 passed in 9.54s. Native fixtures confirm staged real confinement,
+  ineffective-profile refusal, allowed-control/EOF failures and no task execution.
+- Standard full suite: 1283 passed, 6 failed, 1 skipped, 1 warning in 27.60s. Same
+  documented regex fixture, readiness subprocess package-import issue and four
+  cases in the untouched user-modified tools tests. No full-suite pass claimed.
+- Independent read-only source review found no issues; reviewer inspected tests
+  but did not execute them. No installs, hydration operations, service/settings
+  changes or push. Public execution remains disabled.
+
 ## Remaining gates
 
 Production memory qualification (sustained/threaded allocations, attempted removal,

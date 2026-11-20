@@ -6,8 +6,9 @@ native macOS. Benchmark entry points remain separate and are not complete.
 The separate **standalone Python sandbox** is under development: configuration,
 bounded data transport, and an injected-backend lifecycle are implemented, but
 there is **no new native worker or `uv run sandbox` CLI yet**. Native memory-spawn
-attributes, multi-directory admission/no-fork/no-exec policy and trusted direct-spawn
-child ownership are tested, but no persistent native backend is enabled. Fixed
+attributes, admission policy, trusted direct-spawn ownership and staged self-confinement
+are tested. The staged bootstrap checks actual filesystem denial and accepts close only—no READY
+or generated execution. No persistent native backend is enabled. Fixed
 self-confined probes confirm memory-limit deaths on this host; they are not yet
 production startup qualification. The strict RAM architecture is approved;
 enforcement integration and other execution
