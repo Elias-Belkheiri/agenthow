@@ -1,28 +1,78 @@
-# Agent Smith: terminal coding chat
+# Agent Smith: terminal chat and Python sandbox
 
 Agent Smith chats about code with **sandboxed workspace tools by default** on
 native macOS. Benchmark entry points remain separate and are not complete.
 
-The separate **standalone Python sandbox** is under development: configuration,
-bounded data transport, and an injected-backend lifecycle are implemented, but
-there is **no new native worker or `uv run sandbox` CLI yet**. Native memory-spawn
-attributes, admission policy, trusted direct-spawn ownership and staged self-confinement
-are tested. The staged bootstrap checks actual filesystem denial and accepts close only—no READY
-or generated execution. No persistent native backend is enabled. Fixed
-self-confined probes confirm memory-limit deaths on this host; they are not yet
-production startup qualification. The strict RAM architecture is approved;
-enforcement integration and other execution
-gates remain pending. MCP is deferred. See the
-[foundation contract and current test results](../docs/specs/0004-macos-python-sandbox.md).
+The separate **standalone Python sandbox** now has a native macOS REPL and explicit
+persistent API. Startup strictly qualifies the configured memory budget before
+executing code; unsupported/ambiguous setup refuses without fallback. It uses private/
+deprecated macOS interfaces, tested on this host—not arbitrary-platform certification.
+MCP, Linux, benchmark/provider integration remain deferred. See the
+[contract and verification results](../docs/specs/0004-macos-python-sandbox.md).
 
-> **BEST-EFFORT cleanup, not full isolation:** detached descendants may survive
+## Standalone Python sandbox quick start
+
+From `student/`, with the existing virtualenv (no package installation needed):
+
+```bash
+mkdir -p /tmp/agenthoe-work
+printf '%s\n' '{"allowed_directories":["/tmp/agenthoe-work"],"max_memory_mb":64}' > /tmp/agenthoe-sandbox.json
+.venv/bin/python sandbox.py /tmp/agenthoe-sandbox.json --check
+.venv/bin/python sandbox.py /tmp/agenthoe-sandbox.json
+```
+
+The package also declares `uv run sandbox /tmp/agenthoe-sandbox.json`. A first
+`uv run` may sync/build the local project; the agent did not run dependency sync
+or installation. The source-checkout command above is independently tested.
+
+Try `x = 21`, then `x * 2`, or a multiline function/loop (finish it with a blank
+line), and `final_answer("done")`. Use `exit`, EOF or Ctrl-C to close. Expressions
+display values; assignments report no output. Ordinary exceptions retain variables
+and prior file writes. Final answers accept one builtin string per submission,
+up to 64 KiB UTF-8; repeated calls error, and uncaught later errors suppress the answer.
+
+Configuration is optional JSON; defaults require existing `/testbed` and `/tmp/agent`.
+Configured roots are **not auto-created**. Relative file paths use the first allowed
+directory. Admission scans hidden entries too and refuses hardlinked files, unsafe
+credential/runtime overlaps, missing roots and unsupported layouts. Prefer a dedicated
+work directory over a repository containing virtualenv/cache hardlinks.
+
+Native runtime memory support is **32..512 MiB physical footprint**, including the
+interpreter/bootstrap and all worker threads; default 512. Other values refuse even
+though the structural config schema allows larger future budgets. Each new worker
+runs sequential same-budget fatal and budget+128 MiB control probes with touched,
+retained threaded allocations and attempted limit removal/raising. Qualification
+uses at most 640 MiB cap, may briefly consume hundreds of MiB, and counts against
+the execution timeout (default 30s). Small budgets can refuse if startup overhead
+does not fit. This is kernel kill-on-exceed, not RSS, virtual space, aggregate-tree
+memory or zero overshoot.
+
+Timeout, output/protocol failure, cancellation, crash or confirmed memory death
+loses namespace and preserves bounded partial output. The next submission requires
+fresh admission/qualification and reports reset. Failed input is never replayed;
+filesystem mutations are not rolled back. Background task observations remain
+untrusted, not permission or proof of quiescence. Cleanup is best-effort; pending
+unconfirmed ownership blocks replacement startup. No full containment guarantee.
+
+Import patterns control direct import requests, with restricted builtins/open as
+interface defense in depth—not CPython escape-proof isolation. Seatbelt independently
+denies outside/credential access, networking and fork/exec. Dependencies/provider
+keys stay in the parent; child startup loads only fixed staged stdlib sources.
+No shell approvals or chat defaults are changed by this separate entry point.
+
+The authoritative [completion checklist](../docs/plans/2026-11-20-sandbox-completion.md)
+records decisions, commits and verification. Final isolated sandbox/CLI matrix:
+**920 passed**. Full suite: **1343 passed, 6 documented pre-existing failures,
+1 skipped**—not a full-suite pass. Pre-existing listing-test changes were preserved.
+
+> **Existing chat tools: BEST-EFFORT cleanup, not full isolation:** detached descendants may survive
 > timeout, cancellation, or normal exit and keep modifying allowed workspace
 > files under their old profile. Returning, closing, or `/reset` does not prove
 > quiescence; later admission does not update old descendants. There is no hard
 > aggregate memory limit, and synchronous filesystem/kernel stalls are not hard
 > real-time bounded. The native Seatbelt choice explicitly accepts these limits.
 
-## Start a session
+## Start a chat session
 
 From `student/` (examples only; model availability varies):
 
@@ -94,7 +144,7 @@ installed or hydrated automatically. This check targets SDK placeholders; it is
 not a hard timeout for every possible filesystem/import stall. Ctrl-C during
 startup exits cleanly with status 130 and still attempts tool-runtime cleanup.
 
-## Security scope
+## Chat security scope
 
 The backend uses deprecated macOS `/usr/bin/sandbox-exec`, tested on the current
 host only, not certified across macOS releases. Default-deny profiles confine all

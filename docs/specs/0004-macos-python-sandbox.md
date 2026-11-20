@@ -1,6 +1,6 @@
-# 0004. Standalone macOS Python sandbox foundations
+# 0004. Standalone native macOS Python sandbox
 
-**Status: Qualified native persistent Python API implemented; CLI/final acceptance tracked in the [completion checklist](../plans/2026-11-20-sandbox-completion.md). Native macOS only, private APIs, trusted-local limitations.**
+**Status: IMPLEMENTED for host-qualified operator testing — native persistent API and standalone REPL. See current acceptance below and the [completion checklist](../plans/2026-11-20-sandbox-completion.md). Private/deprecated APIs and trusted-local limitations apply; no production/portability or full-suite pass claim.**
 
 The agreed architecture and staged implementation are in
 [the design](../plans/2026-11-12-macos-python-sandbox-design.md) and
@@ -246,6 +246,30 @@ Any unreaped cleanup failure (not only timeout) carries its owner; pending owner
 and staging are retained and replacement startup retries/refuses until cleanup can
 complete. No recycled PID is signalled. This is not a full containment/quiescence
 guarantee; the documented exclusive-reaper/cooperating-host assumptions remain.
+
+## Standalone CLI
+
+From student/, `sandbox.py [config.json] [--check]` is a source-checkout wrapper;
+pyproject.toml declares `sandbox = agent_smith.sandbox.cli:main` for uv/package use.
+No dependency installation/sync is needed for the tested source wrapper, and none
+was performed by the agent. A first uv run may sync/build the local project.
+
+The CLI qualifies startup before reading task input. --check performs qualified
+readiness plus empty supervised completeness, then closes without task execution.
+Multiline input is byte-bounded and compiled for completeness only in the worker;
+blank lines finish compound inputs. Source is never parsed/compiled in the parent.
+EOF/exit close cleanly; Ctrl-C maps130, remote SystemExit preserves supported exit
+conventions after cleanup. Cleanup failures never replace an existing exit/interrupt;
+ordinary successful EOF/close becomes failure if cleanup fails, while explicit
+SystemExit codes (including None/zero) remain primary. No arbitrary config
+or exception contents are dumped in parent diagnostics.
+
+The REPL displays stdout/stderr, expression values, ordinary errors, final answers,
+partial-output/state loss and fresh namespace feedback. Failed input is discarded,
+not replayed. Ordinary errors retain mutations; destructive failures require fresh
+admission/qualification before the next submission. Missing configured roots refuse
+without creation. Existing chat tools/approvals, legacy executor and providers are
+unchanged. Full usage and a dedicated-directory quick start are in student/README.md.
 
 ## Data protocol contract
 
@@ -529,8 +553,42 @@ package-import test and four cases in the user's two untouched listing-test file
 No unrelated fixes, installs, hydration, global settings or publication occurred.
 No full-suite pass is claimed.
 
-The explicit native API now implements qualified persistent execution/supervision.
-CLI exposure and final regression acceptance are tracked in the completion checklist.
+## Current completion acceptance — 2026-11-20
+
+The consolidated isolated sandbox/CLI/regression command passed **920 tests in
+21.81s**. CLI tests alone: **11 passed**. This is a real consolidated invocation,
+not a sum of overlapping slice counts, and is not full-suite validation:
+
+```bash
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest --noconftest -q \
+  tests/sandbox/test_{activation,native_regressions,native_session,native_transport,qualification,bootstrap_protocol,staging,python_bootstrap,native_spawn,python_policy,workspace_policy,seatbelt_integration,process,final_answer,protocol,session,native_memory,config}.py \
+  tests/test_contracts.py tests/loop/test_runner.py tests/test_sandbox_cli.py
+```
+
+The final standard full suite completed with **1343 passed, 6 failed, 1 skipped,
+1 warning in 40.62s**. Failures remain test_re_module's legacy double-escaped regex;
+test_readiness_module_does_not_import_sdk's subprocess package-import issue; two
+listing cases in user-modified test_files.py; and the two protected-metadata
+parameterizations in user-modified test_workspace.py. Those files were untouched.
+No full-suite pass is claimed. The legacy RLIMIT_AS skip and SDK ReadOnly warning
+remain. An earlier full attempt timed out at120s near listing tests (not counted
+as pass); no leftover processes were observed, and diagnostic/final retries completed.
+
+Independent source/security integration reviews found framing, handoff-ownership,
+partial-exit-frame and deadline defects; native red regressions reproduced them
+before fixes. CLI review reproduced missing output before remote exit/interrupt;
+current-operation output is now displayed exactly once, with stale input-time
+results excluded. Cleanup/zero-exit regressions also pass. Follow-up reviews found
+no remaining issues; reviewers did not run tests. Parent verification is above.
+
+The default 512 MiB source-checkout CLI was separately tested with --check, multiline
+function definition, persisted expression 42, final_answer and exit in disposable
+roots. uv/package entrypoint is declared, not invoked through an unauthorized
+sync/install. No dependencies, services or global settings were changed; nothing
+was pushed. The feature remains on the existing branch for operator testing.
+
+The explicit native API and CLI now implement qualified persistent execution and
+supervision. The authoritative completion checklist is fully recorded.
 MCP, Linux, benchmark wiring and live providers remain deferred.
 Existing chat approval, fail-closed setup and best-effort descendant-cleanup
 limitations are unchanged.

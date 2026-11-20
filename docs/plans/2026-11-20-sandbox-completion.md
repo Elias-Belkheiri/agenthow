@@ -22,8 +22,8 @@ contracts/evidence remain in `docs/specs/0004-macos-python-sandbox.md`.
 - [x] Fixed source staging and actual self-confinement barrier (72c5b0b).
 - [x] A. Per-requested-budget memory qualification and bounded native transport.
 - [x] B. Confined persistent worker, activation/READY and native backend port.
-- [ ] C. Multiline CLI/package entry point, usage and failure/reset feedback.
-- [ ] D. Independent final review, consolidated/native/full regression matrix.
+- [x] C. Multiline CLI/package entry point, usage and failure/reset feedback.
+- [x] D. Independent final review, consolidated/native/full regression matrix (known unrelated failures recorded).
 
 ## A — qualify actual configured budget, not a claimed capability
 
@@ -116,7 +116,33 @@ Document usage/config/runtime-supported memory range/private API limits. Verify 
 without running an unauthorized dependency sync/install; explain first uv run may
 sync the local project. Add no virtualenv artifacts to git.
 
-## D — completion acceptance
+C verification: eleven CLI tests pass, including actual qualification/readiness,
+persistence/multiline/final answers, exit/interrupt statuses, reset without replay,
+missing-root refusal and bounded invalid-config diagnostics. A cleanup-interrupt
+regression was observed red, then corrected to preserve the primary exit status.
+Final review additionally reproduced dropped remote-exit output, now displayed only
+for the current operation (never stale input-time results); explicit None/zero exit
+codes also survive cleanup errors. Follow-up read-only reviews found no issues.
+The uv entrypoint is declared; no uv sync/install was run.
+
+## D — completion acceptance (completed for operator testing)
+
+- Final isolated matrix: **920 passed in 21.81s**; CLI alone: 11 passed.
+- Final standard `.venv/bin/python -m pytest -q`: **1343 passed, 6 failed, 1 skipped,
+  1 warning in 40.62s**. Same documented regex fixture, subprocess package-import
+  issue and four cases in untouched user listing tests; not a full-suite pass.
+- An earlier full attempt hit a 120s timeout near listing tests; no remaining test/
+  sandbox processes were found. Diagnostic retry and final standard run completed.
+- Default 512 MiB source CLI --check, multiline function, persisted expression 42,
+  final_answer and exit were manually verified using disposable roots/config.
+- Final independent source/CLI/security integration reviews and focused follow-ups
+  are clear; reviewers inspected source/tests but did not run verification commands.
+- Changes remain on feat/agentsmith-sandbox for user testing, with no merge/push,
+  dependency sync/install, privileged helper or global settings/service changes.
+- Memory range 32..512 MiB/native private-API/cooperating-host/best-effort cleanup
+  limitations remain explicit. MCP/Linux/benchmark/provider wiring stays deferred.
+
+Acceptance procedure used:
 
 - Run all affected tests, native denial/memory matrix and standard full suite.
 - Keep known regex/readiness-import/four user listing failures separate; no silent
