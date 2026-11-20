@@ -1,6 +1,6 @@
 # 0004. Standalone macOS Python sandbox foundations
 
-**Status: IN PROGRESS — foundations, final-answer helper, Python-worker admission/profile and native memory-attribute preparation; no native worker or CLI is enabled.**
+**Status: IN PROGRESS — foundations, policy, memory attributes and direct-spawn child ownership; no persistent native session or sandbox CLI is enabled.**
 
 The agreed architecture and staged implementation are in
 [the design](../plans/2026-11-12-macos-python-sandbox-design.md) and
@@ -99,11 +99,54 @@ inside the trusted caller's context and is cleared afterward; callers must not
 mutate it or retain native pointer copies.
 
 This changes no limit on the parent and launches no process. Neither setter
-success nor the native attribute smoke test proves enforcement. Actual direct
-spawn, self-confinement without exec, kernel-reason diagnosis and repeatable
-qualification remain unimplemented. No existing chat launch/approval behavior
-changes, no legacy fallback is introduced, and no aggregate-tree/zero-overshoot
+success nor the native attribute smoke test proves enforcement. A separate native
+direct-spawn ownership seam now has real kernel-reason probes (below); staged worker
+self-confinement/readiness and repeatable production qualification remain pending.
+No existing chat launch/approval behavior changes, no legacy fallback is introduced, and no aggregate-tree/zero-overshoot
 claim is made. See the [approved adapter plan](../plans/2026-11-18-native-memory-adapter.md).
+
+## Direct-spawn bootstrap ownership (no generated execution)
+
+`agent_smith.sandbox.native_spawn.spawn_bootstrap` is a context-managed trusted
+parent seam for fixed bootstrap source, not a default backend or user-code API.
+It freshly revalidates PythonPolicy and requires both resolved current interpreter
+and bootstrap to be regular files in admitted read-only runtime roots. Staged/runtime
+source must remain immutable under the cooperating-host contract.
+
+It directly calls Darwin posix_spawn with fatal active/inactive MiB attributes,
+SETSID, CLOEXEC_DEFAULT and three explicit pipe dup2 actions. Source fds are moved
+above stdio if needed. Argv is fixed isolated Python `-I -S -B bootstrap`; cwd and
+HOME/TMPDIR are scratch, PATH=/usr/bin:/bin and LC_ALL=C. No arbitrary argv/env,
+shell, provider keys or inherited descriptors are forwarded. macOS libSystem may
+synthesize __CF_USER_TEXT_ENCODING after launch; tests distinguish this from a
+forwarded parent setting. Parent streams are nonblocking; caller must implement
+bounded draining/setup data, deadlines, cancellation and readiness.
+
+The exclusive owned-child object observes exit through kqueue NOTE_EXIT without
+reaping, queries packed 24-byte proc_pidinfo exit information, then attempts group
+cleanup before waitpid. A confirmed SIGKILL plus namespace 1 / code 7 marks
+`NativeExit.memory_limit`; absent/short/failed reason queries and unknown SIGKILL
+never do. No signals or reason queries occur after this owner reaps. Other reapers
+must not reap its children. Group cleanup remains best-effort, not full descendant
+containment or hard real-time guarantees for filesystem/kernel stalls.
+
+Initialized native actions/attributes and owned descriptors are cleaned on failure;
+primary exceptions survive cleanup failures. A zero-initialized PID output slot
+survives the spawn-to-owner handoff, allowing cleanup if ctypes dispatches an
+interrupt immediately after successful native creation. This relies on the gated
+Darwin implementation publishing the caller PID only on successful spawn (pinned
+XNU kern_exec.c error==0 path), not arbitrary-platform PID-output semantics.
+If exit cannot be confirmed within the two-second cleanup attempt, NativeCleanupError
+retains the child reference for retry; it does not claim the child is gone.
+If watch registration fails, cleanup-only WNOHANG reaping never claims memory death.
+
+The test harness sends only bounded fixed-source setup/probes. A 256 MiB capped
+control completed 96 MiB touched allocations after self-applied confinement; 32/64
+MiB probes were killed with confirmed kernel reason 1/7 and preserved bounded
+partial output. These are single-host feasibility/regression results, not automatic
+production qualification, zero overshoot, aggregate-tree limits or public startup.
+A staged bootstrap/readiness protocol, persistent supervision, sustained/threaded
+qualification/limit-removal checks, parent failure mapping and CLI remain pending.
 
 ## Data protocol contract
 
@@ -163,7 +206,7 @@ is unchanged. See the [approved final-answer plan](../plans/2026-11-18-final-ans
 ## Injected-backend session contract
 
 `agent_smith.sandbox.session.SandboxSession` requires a trusted backend factory;
-there is no default backend, native launcher, or fallback to the legacy executor.
+there is no default backend, persistent native adapter, or legacy-executor fallback.
 This slice tests lifecycle through fakes, not actual isolation. `execute` and
 `check_complete` send validated source as data; they never compile or execute it
 in the parent. A future backend must implement `start`, fresh `admit`, deadline-
@@ -331,8 +374,36 @@ protected fixtures; the ordinary text digest is retained in a regression test.
 LiteLLM remains dataless, so the previous full-suite import blocker remains;
 no full-suite rerun/hydration/install. User listing-test edits are untouched.
 
-MCP, Linux, the runnable sandbox CLI, persistent worker and native supervision are
-not implemented by this slice. Strict RAM enforcement integration/qualification,
+### 2026-11-19 direct-spawn ownership verification
+
+The module import first failed before implementation. A cleanup-error regression
+then reproduced skipped pipe closures before correction. Independent review found
+a successful-spawn/interrupted-owner-handoff orphan risk; a real native red test
+reproduced it. A persistent zero-initialized PID slot now permits cleanup-only
+ownership recovery. Three native handoff exceptions preserve identity and reap;
+follow-up read-only review found the issue resolved and no remaining blockers.
+The reviewers did not execute tests.
+
+Focused ownership tests: **55 passed**. The final consolidated isolated invocation
+below passed **781 tests in 9.29s** (actual count, not a sum of overlapping runs):
+
+```bash
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest --noconftest -q \
+  tests/sandbox/test_{native_spawn,python_policy,workspace_policy,seatbelt_integration,process,final_answer,protocol,session,native_memory,config}.py \
+  tests/test_contracts.py tests/loop/test_runner.py
+```
+
+Dependencies became importable without an agent install/hydration operation;
+LiteLLM's current metadata no longer showed dataless. After the handoff fix, the
+standard full `.venv/bin/python -m pytest -q` completed with **1204 passed, 6 failed,
+1 skipped, 1 warning in 27.10s**, not a full-suite pass. Failures match the documented
+legacy regex fixture, readiness subprocess local-package import issue, and four
+cases in the two untouched user-modified listing-test files. The skip is legacy
+macOS RLIMIT_AS; the warning is the SDK Pydantic ReadOnly qualifier. No unrelated
+fixture/code changes, installs or global environment changes were made.
+
+MCP, Linux, the runnable sandbox CLI, persistent worker and persistent native
+supervision are not implemented by this slice. Strict RAM enforcement qualification,
 native admission wiring and worker/CLI integration remain gates.
 Existing chat approval, fail-closed setup and best-effort descendant-cleanup
 limitations are unchanged.

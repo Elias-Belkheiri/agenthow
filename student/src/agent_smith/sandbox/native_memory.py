@@ -3,7 +3,8 @@
 Trusted-parent seam only, not a launcher. A future caller must directly spawn the
 fixed bootstrap while the attributes are alive, qualify actual enforcement, and
 self-confine before accepting generated code. Exec transitions lost the budget in
-local probes. No caller or native backend is enabled by this module.
+local probes. The private direct-spawn ownership seam uses these attributes;
+no public native session backend is enabled.
 
 ABI source: XNU f6217f891ac0bb64f3d375211650a4c1ff8ca1ea,
 libsyscall/wrappers/spawn/{spawn_private.h,posix_spawn.c}, and

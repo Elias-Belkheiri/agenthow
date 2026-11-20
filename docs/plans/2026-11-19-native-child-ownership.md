@@ -76,8 +76,8 @@ do not modify chat launcher. Keep file-action cleanup/error handling local.
 Run from student/:
 `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest --noconftest -q tests/sandbox/test_native_spawn.py`
 Then the consolidated isolated foundation/policy/chat/process matrix documented in
-spec 0004, adding test_native_spawn.py. Full suite remains import-blocked by dataless
-LiteLLM; inspect metadata and label unrun/full-suite status accurately.
+spec 0004, adding test_native_spawn.py. The prior full-suite blocker was dataless
+LiteLLM; inspect current metadata and label actual full-suite results accurately.
 
 ## Task 4: Independent review and commit
 
@@ -86,6 +86,31 @@ and test evidence. Reproduce/fix accepted findings with regression tests, rerun.
 Update docs/specs/0004-macos-python-sandbox.md and this checkpoint. Inspect working
 and cached diffs, stage explicit relevant paths, cached whitespace check, commit
 `feat: own direct-spawn Python bootstrap children`.
+
+## Execution checkpoint
+
+- Plan committed as `d7cbdee`; missing-module red test observed before code.
+- Added cleanup-skip regression red before fixing all-resource cleanup attempts.
+- Independent source review found a spawn-to-owner interrupt handoff orphan risk.
+  Reproduced with real successful spawn followed immediately by KeyboardInterrupt;
+  fixed using a persistent zero-initialized PID slot and cleanup-only ownership
+  recovery. Three native KeyboardInterrupt/SystemExit/RuntimeError cases pass.
+  Pinned XNU kern_exec.c confirms PID publication is on its error==0 path; this
+  is a gated Darwin assumption, not an arbitrary-platform PID guarantee.
+- Follow-up independent read-only review found the P1 resolved and no remaining
+  blockers. Reviewer did not run tests.
+- Focused ownership tests: 55 passed, including native minimal-env/fd checks,
+  postspawn destroy failure, interrupts and kernel-confirmed self-confined 32/64 MiB
+  deaths against a 256 MiB control completing 96 MiB touched allocations. These are
+  fixed bounded probes, not enabled production startup qualification.
+- Final consolidated isolated matrix: 781 passed in 9.29s, not a full-suite pass.
+- LiteLLM was no longer dataless on metadata inspection. Full standard suite now
+  completed after the fix: 1204 passed, 6 failed, 1 skipped, 1 warning in 27.10s.
+  Same historical failures: legacy regex fixture; readiness subprocess cannot
+  import local package without per-command PYTHONPATH; four cases in the two
+  user-modified tools tests. Those files were not changed/staged. SDK Pydantic
+  ReadOnly warning and legacy macOS RLIMIT_AS skip remain.
+- No install/hydration/service changes or pushes. Chat launch/approvals unchanged.
 
 ## Remaining integration
 
