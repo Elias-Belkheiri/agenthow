@@ -447,6 +447,10 @@ memory decision are not silently bundled into this milestone.
 
 ## Implementation checkpoint
 
+**Historical checkpoint below.** Current progress and remaining work are tracked
+in [the authoritative completion checklist](2026-11-20-sandbox-completion.md).
+Later committed slices supersede the old "Next is Task 4" note.
+
 Tasks 1–3 are implemented as foundations, not as a runnable native sandbox.
 
 - Task 1: strict Pydantic settings/JSON loader, with expected missing-module RED
