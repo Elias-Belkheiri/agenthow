@@ -1,0 +1,596 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="An illustrated field guide to the proposed MBPP agent: task data, Python actions, confined execution, MCP tools, repair and independent evaluation.">
+  <title>From task to tested source — MBPP execution field guide</title>
+  <style>
+    :root {
+      --paper: #f5f2e9; --sheet: #fffcf5; --ink: #222e32; --muted: #536264;
+      --line: #c7ccc2; --teal: #086a61; --teal-wash: #e4efE8;
+      --rust: #9d4124; --rust-wash: #f4e7dd; --mono: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+      --serif: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif;
+      --sans: 'Avenir Next', Avenir, 'Trebuchet MS', sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; scroll-padding-top: 2rem; }
+    body { margin: 0; color: var(--ink); background: var(--paper); font-family: var(--sans); font-size: 16px; line-height: 1.65; }
+    ::selection { background: #c9e2d9; color: #142925; }
+    a { color: var(--teal); text-underline-offset: .2em; }
+    a:hover { text-decoration-thickness: 2px; }
+    a:focus-visible, button:focus-visible, [tabindex]:focus-visible { outline: 3px solid var(--rust); outline-offset: 5px; }
+    .skip { position: absolute; top: -5rem; left: 1rem; z-index: 5; background: var(--ink); color: white; padding: .7rem 1rem; }
+    .skip:focus { top: 1rem; }
+    .layout { max-width: 1500px; margin: auto; display: grid; grid-template-columns: 235px minmax(0, 1fr); }
+    .rail { padding: 3.5rem 1.5rem; border-right: 1px solid var(--line); }
+    .rail-inner { position: sticky; top: 2rem; }
+    .wordmark { font: 700 .8rem var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+    .rail .index-label { margin: 3.5rem 0 1rem; color: var(--muted); font: .7rem var(--mono); text-transform: uppercase; letter-spacing: .14em; }
+    .rail ol { list-style: none; padding: 0; margin: 0; }
+    .rail li { margin: 0 0 .75rem; }
+    .rail a { display: flex; gap: .8rem; font-size: .84rem; color: var(--ink); text-decoration: none; }
+    .rail a:hover { color: var(--teal); text-decoration: underline; }
+    .rail a span { font-family: var(--mono); color: var(--teal); }
+    .rail-note { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .75rem; }
+    main { min-width: 0; padding: 3.3rem clamp(1.5rem, 4.5vw, 5rem) 2rem; }
+    .eyebrow, .section-number, .label { font-family: var(--mono); font-size: .7rem; text-transform: uppercase; letter-spacing: .12em; }
+    .eyebrow { color: var(--teal); display: flex; justify-content: space-between; gap: 1rem; border-top: 3px solid var(--ink); padding-top: 1rem; }
+    h1, h2, h3, p { margin-top: 0; }
+    h1, h2 { font-family: var(--serif); font-weight: 400; letter-spacing: -.045em; }
+    h1 { font-size: clamp(3rem, 6vw, 5.7rem); line-height: 1.02; max-width: 830px; margin: 2.5rem 0 1.5rem; }
+    h1 em { color: var(--teal); font-weight: 400; }
+    .dek { font-size: 1.17rem; max-width: 670px; line-height: 1.7; }
+    .status { margin: 2rem 0 1.4rem; border-left: 4px solid var(--rust); background: var(--rust-wash); padding: 1.1rem 1.35rem; }
+    .status .label { color: var(--rust); display: block; margin-bottom: .4rem; font-weight: 700; }
+    .status p { margin: 0; font-size: .92rem; }
+    .hero-foot { display: flex; justify-content: space-between; gap: 1rem; color: var(--muted); font: .7rem var(--mono); padding-bottom: 2rem; }
+    section { padding: 3.5rem 0 .5rem; border-top: 1px solid var(--line); margin-top: 2rem; }
+    .section-head { display: grid; grid-template-columns: 3rem minmax(0, 1fr); gap: 1rem; align-items: baseline; margin-bottom: 1.4rem; }
+    .section-number { color: var(--teal); border-top: 2px solid var(--teal); padding-top: .5rem; }
+    h2 { font-size: clamp(2rem, 3.7vw, 3rem); line-height: 1.12; margin-bottom: 0; }
+    h3 { font-size: 1.05rem; line-height: 1.4; margin-bottom: .6rem; }
+    p { margin-bottom: 1.1rem; }
+    .lead { font-size: 1.06rem; max-width: 760px; }
+    .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; }
+    .columns > *, .three > * { min-width: 0; }
+    .small { font-size: .86rem; }
+    .muted { color: var(--muted); }
+    strong { font-weight: 700; }
+    code, pre { font-family: var(--mono); }
+    :not(pre) > code { font-size: .87em; overflow-wrap: anywhere; }
+    pre { margin: 0; background: var(--ink); color: #f5f2e9; border-radius: 2px; padding: 1.3rem; font-size: .78rem; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; }
+    .code-caption { border: 1px solid var(--line); border-top: 0; padding: .7rem 1rem; font-size: .78rem; color: var(--muted); }
+    .code-key { color: #a9d9c8; }
+    .code-value { color: #f3c4a2; }
+    .code-comment { color: #c3ccca; }
+    .sequence { list-style: none; padding: 0; margin: 0; counter-reset: item; }
+    .sequence li { position: relative; padding: 0 0 1.4rem 2.4rem; border-left: 1px solid var(--line); margin-left: .65rem; font-size: .91rem; }
+    .sequence li:last-child { padding-bottom: 0; border-left-color: transparent; }
+    .sequence li::before { counter-increment: item; content: counter(item); position: absolute; left: -.7rem; top: 0; background: var(--paper); border: 1px solid var(--teal); border-radius: 50%; width: 1.4rem; height: 1.4rem; text-align: center; font: .7rem/1.4rem var(--mono); color: var(--teal); }
+    .sequence strong { display: block; }
+    .note { border-top: 1px solid var(--teal); padding: 1rem 0 0; margin: 1.5rem 0; font-size: .9rem; }
+    .note .label { color: var(--teal); display: block; margin-bottom: .5rem; }
+    figure { margin: 1.8rem 0; }
+    .diagram { background-color: var(--sheet); background-image: linear-gradient(#222e3206 1px, transparent 1px), linear-gradient(90deg, #222e3206 1px, transparent 1px); background-size: 24px 24px; padding: 1rem; border: 1px solid var(--line); overflow-x: auto; overscroll-behavior-x: contain; max-width: 100%; }
+    .diagram svg { display: block; width: 100%; height: auto; }
+    .architecture svg { min-width: 850px; }
+    .extraction svg { min-width: 690px; }
+    .mcp-diagram svg { min-width: 750px; }
+    svg text { font-family: var(--sans); fill: var(--ink); }
+    svg .s-label { font: 11px var(--mono); letter-spacing: 1px; fill: var(--muted); }
+    svg .s-title { font-size: 17px; font-weight: 700; }
+    svg .s-body { font-size: 13px; }
+    svg .s-tiny { font-size: 11px; }
+    svg .node { fill: var(--sheet); stroke: var(--ink); stroke-width: 1.3; }
+    svg .confined { fill: var(--teal-wash); stroke: var(--teal); stroke-width: 1.5; }
+    svg .outside { fill: var(--rust-wash); stroke: var(--rust); stroke-width: 1.3; }
+    svg .wire { fill: none; stroke: var(--teal); stroke-width: 1.8; }
+    svg .return-wire { fill: none; stroke: var(--rust); stroke-width: 1.5; stroke-dasharray: 5 4; }
+    figcaption { display: flex; gap: 1rem; margin-top: .7rem; font-size: .78rem; color: var(--muted); }
+    .fig-number { flex: 0 0 auto; font-family: var(--mono); color: var(--teal); }
+    .legend { display: flex; flex-wrap: wrap; gap: .7rem 1.5rem; font-size: .75rem; margin: 1rem 0; }
+    .legend span { display: flex; align-items: center; gap: .45rem; }
+    .swatch { width: .8rem; height: .8rem; background: var(--sheet); border: 1px solid var(--ink); }
+    .swatch.teal { background: var(--teal-wash); border-color: var(--teal); }
+    .swatch.rust { background: var(--rust-wash); border-color: var(--rust); }
+    .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.6rem; margin: 1.6rem 0; }
+    .definition { border-top: 3px solid var(--ink); padding-top: .9rem; font-size: .88rem; }
+    .definition .label { color: var(--muted); display: block; margin-bottom: .6rem; }
+    .definition p { margin-bottom: .6rem; }
+    .definition code { color: var(--teal); }
+    .callout { padding: 1.2rem 1.4rem; background: var(--teal-wash); border-left: 3px solid var(--teal); margin: 1.5rem 0; font-size: .9rem; }
+    .callout p:last-child { margin-bottom: 0; }
+    .contrast { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1px solid var(--line); margin: 1.5rem 0; }
+    .contrast > div { padding: 1.3rem; }
+    .contrast > div + div { border-left: 1px solid var(--line); }
+    .contrast ul { margin-bottom: 0; padding-left: 1.1rem; font-size: .9rem; }
+    .trace { margin: 1.5rem 0; border: 1px solid var(--line); background: var(--sheet); }
+    .trace-header { padding: 1.2rem 1.3rem; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .8rem; }
+    .trace-header p { margin: 0; font-size: .85rem; }
+    .trace-controls { display: none; flex-wrap: wrap; gap: .4rem; }
+    .enhanced .trace-controls { display: flex; }
+    button { font: .75rem var(--mono); color: var(--ink); background: var(--sheet); border: 1px solid var(--ink); border-radius: 2px; min-height: 40px; padding: .5rem .75rem; cursor: pointer; }
+    button:hover:not(:disabled) { color: var(--sheet); background: var(--ink); }
+    button:disabled { opacity: .4; cursor: default; }
+    .trace-list { list-style: none; padding: 0; margin: 0; }
+    .trace-step { display: grid; grid-template-columns: 2.3rem minmax(0, 1fr); gap: .6rem; border-bottom: 1px solid var(--line); padding: 1.25rem 1.3rem; transition: background-color .2s; }
+    .trace-step:last-child { border-bottom: 0; }
+    .trace-step[data-active="true"] { background: var(--teal-wash); box-shadow: inset 4px 0 var(--teal); }
+    .trace-step .index { font: .8rem var(--mono); color: var(--teal); padding-top: .2rem; }
+    .trace-step p { font-size: .88rem; margin-bottom: .7rem; }
+    .trace-step p:last-child { margin-bottom: 0; }
+    .trace-step pre { max-width: 100%; margin: .7rem 0; }
+    .trace-status { padding: .65rem 1.3rem; border-top: 1px solid var(--line); font: .75rem var(--mono); color: var(--teal); margin: 0; }
+    .ruler { display: grid; grid-template-columns: repeat(4, 1fr); margin: 1.5rem 0; border-top: 3px solid var(--ink); border-bottom: 1px solid var(--line); }
+    .ruler > div { padding: 1rem .75rem; border-right: 1px solid var(--line); }
+    .ruler > div:last-child { border-right: 0; }
+    .ruler b { font: 2.3rem var(--serif); display: block; }
+    .ruler span { display: block; font: .67rem var(--mono); text-transform: uppercase; letter-spacing: .06em; }
+    .checks { padding: 0; margin: 1.5rem 0; list-style: none; }
+    .checks li { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; border-top: 1px solid var(--line); padding: 1.1rem 0; font-size: .88rem; }
+    .checks .check-index { color: var(--teal); font: 1.5rem var(--serif); }
+    .checks h3 { margin-bottom: .2rem; }
+    .checks p { margin: 0; }
+    .handoff { display: grid; grid-template-columns: 1fr 2.5rem 1fr 2.5rem 1fr; align-items: start; margin: 1.6rem 0; }
+    .handoff > div:not(.arrow) { border-top: 3px solid var(--teal); padding-top: 1rem; }
+    .handoff .arrow { text-align: center; color: var(--teal); padding-top: .7rem; font-size: 1.4rem; }
+    .handoff p { font-size: .87rem; }
+    .sources { display: grid; grid-template-columns: 1fr 1fr; gap: 0 2rem; list-style: none; margin: 1rem 0; padding: 0; }
+    .sources li { padding: 1rem 0; border-top: 1px solid var(--line); font-size: .83rem; overflow-wrap: anywhere; }
+    .sources a { display: block; font-family: var(--mono); font-size: .77rem; margin-bottom: .3rem; }
+    footer { border-top: 3px solid var(--ink); margin-top: 3rem; padding-top: 1rem; display: flex; justify-content: space-between; gap: 1rem; font: .7rem var(--mono); color: var(--muted); }
+    @media (min-width: 1450px) { body { font-size: 17px; } }
+    @media (max-width: 1080px) {
+      .layout { grid-template-columns: 180px minmax(0, 1fr); }
+      .rail { padding: 2.5rem 1rem; }
+      main { padding: 2.5rem 1.8rem; }
+      .three { gap: 1rem; }
+    }
+    @media (max-width: 780px) {
+      .layout { display: block; }
+      .rail { border-right: 0; border-bottom: 1px solid var(--line); padding: 1rem 1.25rem; }
+      .rail-inner { position: static; }
+      .rail .index-label, .rail-note { display: none; }
+      .rail ol { display: flex; flex-wrap: wrap; gap: .6rem 1.1rem; margin-top: .9rem; }
+      .rail li { margin: 0; }
+      .rail a { font-size: .73rem; gap: .35rem; }
+      main { padding: 1.5rem 1.25rem; }
+      h1 { margin-top: 2rem; }
+      .eyebrow { font-size: .62rem; flex-wrap: wrap; }
+      .columns, .three, .contrast, .sources { grid-template-columns: 1fr; }
+      .columns { gap: 1.2rem; }
+      .contrast > div + div { border-left: 0; border-top: 1px solid var(--line); }
+      .section-head { grid-template-columns: 2rem minmax(0, 1fr); gap: .7rem; }
+      section { padding-top: 2.5rem; }
+      .hero-foot { flex-wrap: wrap; }
+      .checks li { grid-template-columns: 1.7rem minmax(0, 1fr); }
+      .checks li > p { grid-column: 2; }
+      .ruler { grid-template-columns: 1fr 1fr; }
+      .ruler > div:nth-child(2) { border-right: 0; }
+      .ruler > div:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
+      .handoff { display: block; }
+      .handoff .arrow { text-align: left; padding: .25rem 0; transform: rotate(90deg); width: 2rem; }
+      .diagram { padding: .7rem; }
+      footer { flex-wrap: wrap; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { transition: none !important; animation: none !important; }
+    }
+    @media print {
+      @page { margin: 16mm; }
+      body { background: white; font-size: 10pt; color: black; }
+      .layout { display: block; max-width: none; }
+      .rail, .skip, .trace-controls, .trace-status { display: none !important; }
+      main { padding: 0; }
+      h1 { font-size: 42pt; }
+      h2 { font-size: 24pt; }
+      h3 { break-after: avoid; }
+      section { margin-top: 1.2rem; padding-top: 1.5rem; }
+      figure, pre, .status, .trace-step, .checks li, .ruler { break-inside: avoid; }
+      .diagram { overflow: visible; background: white; }
+      .diagram svg { min-width: 0; width: 100%; }
+      pre { background: #f0f0ed; color: black; border: 1px solid #aaa; font-size: 8pt; }
+      .code-key, .code-value, .code-comment { color: black; }
+      .trace-step[data-active="true"] { background: transparent; box-shadow: none; }
+      a { color: black; }
+      .eyebrow, .label, .section-number, .fig-number { color: black; }
+      .columns { gap: 1.2rem; }
+    }
+  </style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the field guide</a>
+<div class="layout">
+  <aside class="rail">
+    <div class="rail-inner">
+      <div class="wordmark">Agent Smith<br>Engineering notes</div>
+      <p class="index-label">In this field guide</p>
+      <nav aria-label="Contents">
+        <ol>
+          <li><a href="#task"><span>01</span> Read the task</a></li>
+          <li><a href="#boundaries"><span>02</span> Map the boundaries</a></li>
+          <li><a href="#generation"><span>03</span> Generate an action</a></li>
+          <li><a href="#mcp"><span>04</span> Connect the tools</a></li>
+          <li><a href="#repair"><span>05</span> Observe &amp; repair</a></li>
+          <li><a href="#verification"><span>06</span> Check correctness</a></li>
+          <li><a href="#finish"><span>07</span> Submit &amp; evaluate</a></li>
+          <li><a href="#limits"><span>08</span> Respect the limits</a></li>
+          <li><a href="#sources"><span>09</span> Follow the source</a></li>
+        </ol>
+      </nav>
+      <p class="rail-note">READING KEY<br><br>Ink: controller &amp; data<br>Teal: confined execution<br>Rust: independent authority<br><br>Architecture, not a run log.</p>
+    </div>
+  </aside>
+  <main id="main">
+    <header>
+      <div class="eyebrow"><span>Field guide / MBPP</span><span>Task → action → evidence → source</span></div>
+      <h1>From task<br>to <em>tested source.</em></h1>
+      <p class="dek">How a coding agent would read a small Python problem, try a solution, use tools, learn from failures and hand over an answer—without confusing generated text with execution evidence.</p>
+      <div class="status" role="note" aria-label="Implementation status">
+        <span class="label">Proposed architecture · not an implemented MBPP agent</span>
+        <p>Task/output models, an injected loop, a provider client and a native sandbox already exist. The <code>agent_mbpp</code> CLI is a nonexecuting scaffold; MBPP orchestration, fresh test verification and MCP integration are <strong>not implemented</strong>. This guide illustrates the <a href="plans/2026-11-25-mbpp-agent.md">proposed implementation plan</a>, not a successful live run.</p>
+      </div>
+      <div class="hero-foot"><span>Scope: subject V.1 / V.2 / V.3, as captured in the plan</span><span>Standalone · offline · printable</span></div>
+    </header>
+
+    <section id="task" aria-labelledby="task-title">
+      <div class="section-head"><span class="section-number">01</span><h2 id="task-title">First, read. Do not run.</h2></div>
+      <p class="lead">MBPP means <em>Mostly Basic Python Problems</em>. One task describes a function and supplies public examples as Python assertions. At this stage, even Python-looking strings are only data.</p>
+      <div class="columns">
+        <div>
+          <pre aria-label="Illustrative MBPP task JSON"><code>{
+  <span class="code-key">"task_id"</span>: 42,
+  <span class="code-key">"task_definition"</span>:
+    <span class="code-value">"Return the maximum of a nonempty list."</span>,
+  <span class="code-key">"function_definition"</span>:
+    <span class="code-value">"def largest_number(numbers):"</span>,
+  <span class="code-key">"test_imports"</span>: [],
+  <span class="code-key">"test_list"</span>: [
+    <span class="code-value">"assert largest_number([1, 7, 3]) == 7"</span>,
+    <span class="code-value">"assert largest_number([-4, -2]) == -2"</span>
+  ]
+}</code></pre>
+          <div class="code-caption">Illustrative schema instance, not a downloaded benchmark task. The function definition is the requested interface, not a complete implementation.</div>
+        </div>
+        <ol class="sequence">
+          <li><strong>Load a bounded file.</strong>The proposed loader reads UTF-8 JSON with a 1 MiB cap. Unreadable, oversized or malformed input stops before any provider request.</li>
+          <li><strong>Validate the contract.</strong>The existing <code>MBPPTaskInput</code> requires a strict positive integer ID, task text and function definition. Omitted test fields become independent empty lists.</li>
+          <li><strong>Preserve the supplied task.</strong>Keep strings and test order intact. Do not infer missing tests, fetch extra data or evaluate imports while loading.</li>
+          <li><strong>Build labeled prompt data.</strong>Separate description, signature, public imports and assertions. Hidden tests and reference solutions never enter the prompt.</li>
+        </ol>
+      </div>
+      <p class="note"><span class="label">Why this separation matters</span>A string such as <code>"import something"</code> is not permission to import it in the controller. Reading and schema validation establish the shape of the task—not its correctness, safety or executability.</p>
+    </section>
+
+    <section id="boundaries" aria-labelledby="boundaries-title">
+      <div class="section-head"><span class="section-number">02</span><h2 id="boundaries-title">Six actors. Different authority.</h2></div>
+      <p class="lead">The model proposes; the trusted controller decides what may run. Confined workers execute Python. MCP connects to an independent tool service. None of those roles is interchangeable.</p>
+      <figure>
+        <div class="diagram architecture" role="region" aria-label="Architecture diagram; horizontally scrollable on narrow screens" tabindex="0">
+          <svg viewBox="0 0 1060 570" role="img" aria-labelledby="architecture-title architecture-desc">
+            <title id="architecture-title">Proposed end-to-end MBPP architecture and authority boundaries</title>
+            <desc id="architecture-desc">Three columns separate the trusted parent, confined Python workers and independent external services. The controller exchanges prompts and actions with the provider, sends actions to a confined worker and receives real observations. Sandbox wrappers request tools through a parent-owned MCP broker. That broker calls an independent MCP server, whose proposed test backend uses a fresh confined test worker. The controller captures final source, verifies it and writes solution JSON for the external evaluator.</desc>
+            <defs>
+              <marker id="arch-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#086a61"/></marker>
+              <marker id="arch-return" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#9d4124"/></marker>
+            </defs>
+            <rect x="10" y="12" width="320" height="490" rx="3" fill="#fffcf5" stroke="#c7ccc2"/>
+            <rect x="365" y="12" width="320" height="490" rx="3" fill="#e4efe8" fill-opacity=".35" stroke="#086a61" stroke-dasharray="5 5"/>
+            <rect x="720" y="12" width="330" height="490" rx="3" fill="#f4e7dd" fill-opacity=".35" stroke="#9d4124" stroke-dasharray="5 5"/>
+            <text x="30" y="38" class="s-label">TRUSTED PARENT</text>
+            <text x="385" y="38" class="s-label">CONFINED EXECUTION</text>
+            <text x="740" y="38" class="s-label">INDEPENDENT SERVICES</text>
+            <path class="wire" d="M170 100 V62 H885 V100" marker-end="url(#arch-arrow)"/>
+            <text x="385" y="57" class="s-tiny">A · prompts / history → provider; generated action returns</text>
+            <rect x="30" y="100" width="280" height="130" rx="3" class="node"/>
+            <text x="48" y="128" class="s-title">Trusted controller</text>
+            <text x="48" y="153" class="s-body">Task, prompts, history, budget</text>
+            <text x="48" y="175" class="s-body">Provider calls &amp; credentials</text>
+            <text x="48" y="197" class="s-body">AST parsing only; no candidate exec</text>
+            <text x="48" y="216" class="s-tiny">Capture → fresh verify → output JSON</text>
+            <rect x="385" y="100" width="280" height="130" rx="3" class="confined"/>
+            <text x="403" y="128" class="s-title">Action worker</text>
+            <text x="403" y="153" class="s-body">Compile &amp; execute action</text>
+            <text x="403" y="175" class="s-body">Python-callable tool wrappers</text>
+            <text x="403" y="197" class="s-body">Built-in final_answer(source)</text>
+            <text x="403" y="216" class="s-tiny">No provider keys / direct network</text>
+            <rect x="740" y="100" width="290" height="130" rx="3" class="outside"/>
+            <text x="758" y="128" class="s-title">External LLM provider</text>
+            <text x="758" y="153" class="s-body">Receives selected prompt data</text>
+            <text x="758" y="175" class="s-body">Returns text + usage</text>
+            <text x="758" y="197" class="s-body">No execution authority here</text>
+            <path class="wire" d="M310 151 H385" marker-end="url(#arch-arrow)"/>
+            <text x="333" y="142" class="s-tiny">B</text>
+            <path class="return-wire" d="M385 202 H310" marker-end="url(#arch-return)"/>
+            <text x="335" y="194" class="s-tiny">real</text>
+            <path class="wire" d="M485 230 V261 H195 V335" marker-end="url(#arch-arrow)"/>
+            <text x="211" y="252" class="s-tiny">C · bounded callback request / result</text>
+            <path class="wire" d="M310 366 H345 V293 H885 V335" marker-end="url(#arch-arrow)"/>
+            <text x="480" y="286" class="s-tiny">D · MCP call / result · stdio first, HTTP required</text>
+            <rect x="30" y="335" width="280" height="130" rx="3" class="node"/>
+            <text x="48" y="363" class="s-title">MCP broker / client</text>
+            <text x="48" y="388" class="s-body">Discovery, schemas, validation</text>
+            <text x="48" y="410" class="s-body">Bounded IPC &amp; tool-call limits</text>
+            <text x="48" y="432" class="s-body">Canonical public task tests</text>
+            <text x="48" y="451" class="s-tiny">Parent-owned transport, not model-owned</text>
+            <rect x="385" y="335" width="280" height="130" rx="3" class="confined"/>
+            <text x="403" y="363" class="s-title">Fresh test worker</text>
+            <text x="403" y="388" class="s-body">Exact candidate + imports + tests</text>
+            <text x="403" y="410" class="s-body">Isolated from action namespace</text>
+            <text x="403" y="432" class="s-body">Real assertions, bounded diagnostics</text>
+            <text x="403" y="451" class="s-tiny">Also used for planned final-source check</text>
+            <rect x="740" y="335" width="290" height="130" rx="3" class="outside"/>
+            <text x="758" y="363" class="s-title">Independent MCP server</text>
+            <text x="758" y="388" class="s-body">Discovered tools, own authority</text>
+            <text x="758" y="410" class="s-body">MBPP proposal: run_tests</text>
+            <text x="758" y="432" class="s-body">Never exec candidate in server</text>
+            <text x="758" y="451" class="s-tiny">Test backend delegates to confinement</text>
+            <path class="wire" d="M740 389 H665" marker-end="url(#arch-arrow)"/>
+            <text x="697" y="380" class="s-tiny">E</text>
+            <path class="return-wire" d="M665 433 H740" marker-end="url(#arch-return)"/>
+            <text x="697" y="425" class="s-tiny">↩</text>
+            <path class="return-wire" d="M86 335 V230" marker-end="url(#arch-return)"/>
+            <text x="39" y="295" class="s-tiny">results</text>
+            <text x="30" y="532" class="s-body">F · Controller writes solution JSON → external moulinette → independent hidden evaluation</text>
+            <text x="30" y="553" class="s-tiny">Logical flow only. MCP IPC, worker ownership and nested-worker lifecycle require design approval before implementation.</text>
+          </svg>
+        </div>
+        <figcaption><span class="fig-number">FIG. 01</span><span>Arrows carry data, not unrestricted authority. Solid teal lines show requests; dashed rust lines show observations. Paired call/result exchanges are summarized where labeled.</span></figcaption>
+      </figure>
+      <div class="legend" aria-label="Diagram legend"><span><i class="swatch" aria-hidden="true"></i> Parent-owned decisions</span><span><i class="swatch teal" aria-hidden="true"></i> Confined Python</span><span><i class="swatch rust" aria-hidden="true"></i> Separate service authority</span></div>
+      <div class="columns">
+        <div><h3>Follow the data</h3><p class="small"><strong>A–B:</strong> The controller sends prompt data to the provider, extracts the reply and passes only an accepted action to the worker. Actual worker output—not model-written “Observation” text—returns to history.</p><p class="small"><strong>C–E:</strong> A wrapper requests a tool through bounded parent IPC. The broker speaks MCP. The proposed MBPP server delegates candidate testing to fresh confinement and returns evidence along the same route.</p></div>
+        <div><h3>Keep authority in its lane</h3><p class="small">Credentials, provider calls, admission, deadlines and output writing stay in trusted parent code. Generated Python gets neither keys nor arbitrary parent calls. A tool service outside Seatbelt has <strong>its own permissions</strong>; the action worker’s restrictions do not automatically constrain that service.</p><p class="small"><strong>F:</strong> Final source leaves the solving loop as output data. The external evaluator then makes its own judgment.</p></div>
+      </div>
+    </section>
+
+    <section id="generation" aria-labelledby="generation-title">
+      <div class="section-head"><span class="section-number">03</span><h2 id="generation-title">One response, three different things.</h2></div>
+      <p class="lead">The model receives a <strong>system prompt + discovered tool manual + task + real history</strong>. History includes accepted actions and genuine observations. It is not a blank restart, nor permission to trust a model’s claim that tests passed.</p>
+      <div class="three">
+        <div class="definition"><span class="label">01 / Action</span><h3>What the worker does next</h3><p>One Python fenced block. It can build a source string, invoke a tool or submit completion.</p><code>result = run_tests(candidate_source)</code></div>
+        <div class="definition"><span class="label">02 / Candidate source</span><h3>What might solve the task</h3><p>A string containing the function implementation. It is not a live function object and not the entire orchestration action.</p><code>"def largest_number(numbers):\n    return max(numbers)\n"</code></div>
+        <div class="definition"><span class="label">03 / Final output</span><h3>What is handed over</h3><p><code>SolutionOutput.solution</code> is the submitted Python source. JSON also carries status, metrics and provenance—not markdown or a test transcript in the solution field.</p></div>
+      </div>
+      <figure>
+        <div class="diagram extraction" role="region" aria-label="Action validation pipeline; horizontally scrollable on narrow screens" tabindex="0">
+          <svg viewBox="0 0 960 215" role="img" aria-labelledby="extract-title extract-desc">
+            <title id="extract-title">Text extraction and parsing precede confined compilation</title>
+            <desc id="extract-desc">Raw provider text passes through single Python block extraction and parent-side AST parsing, then crosses a confinement boundary for context-sensitive compilation and execution. Questions, prose-only replies, ambiguous blocks and invalid syntax produce feedback without running code. Module-level return can parse but fails compilation inside the sandbox before execution.</desc>
+            <defs><marker id="extract-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10z" fill="#086a61"/></marker></defs>
+            <text x="15" y="24" class="s-label">TRUSTED PARENT · TEXT / STRUCTURE ONLY</text>
+            <text x="615" y="24" class="s-label">CONFINED WORKER</text>
+            <path d="M590 38 V180" stroke="#086a61" stroke-dasharray="4 4"/>
+            <rect x="15" y="55" width="145" height="78" rx="3" class="node"/>
+            <text x="30" y="83" class="s-title">Raw reply</text><text x="30" y="108" class="s-body">Untrusted text</text>
+            <path d="M160 94 H193" class="wire" marker-end="url(#extract-arrow)"/>
+            <rect x="195" y="55" width="175" height="78" rx="3" class="node"/>
+            <text x="211" y="83" class="s-title">Extract 1 block</text><text x="211" y="108" class="s-body">Python fence + size</text>
+            <path d="M370 94 H403" class="wire" marker-end="url(#extract-arrow)"/>
+            <rect x="405" y="55" width="155" height="78" rx="3" class="node"/>
+            <text x="421" y="83" class="s-title">AST parse</text><text x="421" y="108" class="s-body">No exec / no eval</text>
+            <path d="M560 94 H613" class="wire" marker-end="url(#extract-arrow)"/>
+            <rect x="615" y="55" width="150" height="78" rx="3" class="confined"/>
+            <text x="631" y="83" class="s-title">Compile</text><text x="631" y="108" class="s-body">Context checks</text>
+            <path d="M765 94 H798" class="wire" marker-end="url(#extract-arrow)"/>
+            <rect x="800" y="55" width="145" height="78" rx="3" class="confined"/>
+            <text x="816" y="83" class="s-title">Execute</text><text x="816" y="108" class="s-body">Real observation</text>
+            <text x="15" y="170" class="s-body">Reject: no code, empty / malformed / multiple blocks, oversized action, AST syntax errors.</text>
+            <text x="15" y="195" class="s-body">Example: top-level “return 1” can parse; confined compilation rejects it before any statement runs.</text>
+          </svg>
+        </div>
+        <figcaption><span class="fig-number">FIG. 02</span><span>Parsing is not execution. The parent uses AST parsing only for generated code; context-sensitive compilation belongs inside confinement.</span></figcaption>
+      </figure>
+      <p class="small">A question such as “May I use <code>max</code>?” is not an executable action. Neither is prose saying “all tests passed.” The extractor accepts one unambiguous Python action, ignores surrounding alleged observations and returns bounded validation feedback on failure. XML, JSON/Hermes and ReAct conversion remain deferred in the current extractor.</p>
+      <div class="callout"><p><strong>A prompt is guidance, not a security boundary.</strong> The controller owns the provider request and credentials; the worker owns compilation and execution under policy. The model cannot grant itself imports, networking or wider filesystem access by asking for them.</p></div>
+    </section>
+
+    <section id="mcp" aria-labelledby="mcp-title">
+      <div class="section-head"><span class="section-number">04</span><h2 id="mcp-title">MCP is the connector,<br>not the cage.</h2></div>
+      <p class="lead">MCP—the <em>Model Context Protocol</em>—standardizes how a client discovers and calls a server’s tools. It lets an agent learn an unfamiliar tool interface at startup rather than hardcode one server’s names and arguments.</p>
+      <figure>
+        <div class="diagram mcp-diagram" role="region" aria-label="MCP discovery and tool-call diagram; horizontally scrollable on narrow screens" tabindex="0">
+          <svg viewBox="0 0 1000 305" role="img" aria-labelledby="mcp-svg-title mcp-svg-desc">
+            <title id="mcp-svg-title">Discover once, derive the interface, then call through the broker</title>
+            <desc id="mcp-svg-desc">Startup connects to a configured MCP server and discovers tool names and JSON schemas. The schemas generate a model-facing manual and sandbox Python-callable wrappers. At runtime the model writes a Python wrapper call; bounded IPC delivers it to a parent-owned broker that validates and sends the MCP request. The server result returns as a bounded real observation. Stdio is the first planned transport; streamable HTTP is also required.</desc>
+            <defs><marker id="mcp-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10z" fill="#086a61"/></marker></defs>
+            <text x="15" y="23" class="s-label">STARTUP / DISCOVER CAPABILITY</text>
+            <rect x="15" y="42" width="205" height="80" rx="3" class="outside"/>
+            <text x="30" y="70" class="s-title">Configured server</text><text x="30" y="95" class="s-body">Discover tools + schemas</text>
+            <path class="wire" d="M220 82 H265" marker-end="url(#mcp-arrow)"/>
+            <rect x="267" y="42" width="210" height="80" rx="3" class="node"/>
+            <text x="283" y="70" class="s-title">Validate &amp; map names</text><text x="283" y="95" class="s-body">Bound schemas, avoid collisions</text>
+            <path class="wire" d="M477 82 H525 V61 H560 M525 82 V110 H560" marker-end="url(#mcp-arrow)"/>
+            <rect x="562" y="42" width="420" height="39" rx="3" class="node"/>
+            <text x="578" y="67" class="s-body">Dynamic tool manual → model prompt</text>
+            <rect x="562" y="91" width="420" height="39" rx="3" class="confined"/>
+            <text x="578" y="116" class="s-body">Python-callable wrappers → action sandbox</text>
+            <text x="15" y="164" class="s-label">EACH CALL / REQUEST, VALIDATE, RETURN EVIDENCE</text>
+            <rect x="15" y="185" width="240" height="66" rx="3" class="confined"/>
+            <text x="30" y="211" class="s-title">Python wrapper call</text><text x="30" y="234" class="s-body">run_tests(candidate_source)</text>
+            <path class="wire" d="M255 218 H355" marker-end="url(#mcp-arrow)"/>
+            <text x="271" y="205" class="s-tiny">bounded IPC</text>
+            <rect x="357" y="185" width="260" height="66" rx="3" class="node"/>
+            <text x="373" y="211" class="s-title">Parent broker / MCP client</text><text x="373" y="234" class="s-body">Arguments, limits, deadline, cancellation</text>
+            <path class="wire" d="M617 218 H740" marker-end="url(#mcp-arrow)"/>
+            <text x="638" y="205" class="s-tiny">MCP transport</text>
+            <rect x="742" y="185" width="240" height="66" rx="3" class="outside"/>
+            <text x="758" y="211" class="s-title">Independent server</text><text x="758" y="234" class="s-body">Configured tool contract only</text>
+            <path class="wire" d="M862 251 V277 H135 V251" marker-end="url(#mcp-arrow)"/>
+            <text x="334" y="298" class="s-body">Bounded result / error → wrapper → real history for the next iteration</text>
+          </svg>
+        </div>
+        <figcaption><span class="fig-number">FIG. 03</span><span>The manual and wrappers must come from the same discovered schemas. A new server can expose different tool names without changing the agent’s solving loop.</span></figcaption>
+      </figure>
+      <div class="contrast">
+        <div><h3>What MCP contributes</h3><ul><li>Discovery of tools and their argument schemas.</li><li>A standard request/result exchange.</li><li>Decoupling from an unknown evaluation server.</li><li>Required tools, resources and prompts exposure in the broader integration.</li></ul></div>
+        <div><h3>What MCP does not provide</h3><ul><li>It is <strong>not a sandbox</strong> or a permission grant.</li><li>It is not the LLM provider or its credential store.</li><li>It is not the moulinette or a hidden-test oracle.</li><li>It does not make an external server’s actions safe.</li></ul></div>
+      </div>
+      <div class="columns">
+        <div>
+          <h3>A concrete MBPP tool, proposed</h3>
+          <pre aria-label="Proposed MCP test tool signature"><code><span class="code-comment"># Design proposal — not a live MCP API</span>
+run_tests(candidate_code: str)</code></pre>
+          <p class="small" style="margin-top: 1rem;">The tool binds the active task’s <strong>canonical public</strong> <code>test_imports</code> and <code>test_list</code>. The model supplies candidate source; it cannot replace the tests and call the result task verification. Extra model-generated tests, if supported, would be labeled separately.</p>
+          <p class="small">Today’s <code>tools/mbpp.py</code> instead forwards source, imports and tests to an <em>injected executor</em>. It is neither an MCP server nor a working test backend.</p>
+        </div>
+        <div>
+          <h3>Transport and security are still a gate</h3>
+          <p class="small"><strong>Stdio first:</strong> a configured local server exchanges protocol messages over standard streams. <strong>Streamable HTTP is also required:</strong> MCP messages use HTTP to reach a server. Neither transport gives generated Python direct network or subprocess access.</p>
+          <p class="small">The controller must validate names, schemas, arguments, IDs and bounded results; enforce quotas, deadline and cancellation; and reserve <code>final_answer</code> from MCP name collisions. SDK/dependency choice, fixed sandbox callbacks and nested test-worker lifecycle need approval before implementation.</p>
+          <p class="small"><strong>Never execute candidate code in the trusted MCP server process.</strong> Candidate source, public imports and test strings all run in confinement. External tools otherwise retain independent authority under their configured contracts.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="repair" aria-labelledby="repair-title">
+      <div class="section-head"><span class="section-number">05</span><h2 id="repair-title">A failure is useful data.</h2></div>
+      <p class="lead">Here is a deliberately wrong function and a repair. The point is not that the model sounds confident; it is that an actual assertion would distinguish the two implementations.</p>
+      <div class="trace" id="repair-trace">
+        <div class="trace-header">
+          <p><strong>Illustrative walkthrough</strong> · not a recorded or executed run</p>
+          <div class="trace-controls" role="group" aria-label="Walkthrough controls">
+            <button type="button" id="trace-prev" aria-controls="trace-steps">← Previous</button>
+            <button type="button" id="trace-next" aria-controls="trace-steps">Next →</button>
+            <button type="button" id="trace-reset" aria-controls="trace-steps">Reset</button>
+          </div>
+        </div>
+        <ol class="trace-list" id="trace-steps">
+          <li class="trace-step" data-step-label="Propose a wrong candidate">
+            <span class="index" aria-hidden="true">01</span>
+            <div><h3>Propose a wrong candidate</h3><p>The action creates <em>source text</em> and calls the proposed wrapper. This is an action, not the final solution.</p>
+              <pre><code>candidate_source = "def largest_number(numbers):\n    return numbers[0]\n"
+result = run_tests(candidate_source)
+print(result)</code></pre>
+            </div>
+          </li>
+          <li class="trace-step" data-step-label="Execute the canonical tests">
+            <span class="index" aria-hidden="true">02</span>
+            <div><h3>Execute the canonical tests in fresh confinement</h3><p>The server’s confined test backend would load exactly that source and the task’s public tests, with assertions enabled. A persistent variable from the action worker cannot make the candidate pass.</p><pre><code>assert largest_number([1, 7, 3]) == 7
+<span class="code-comment"># Candidate returns 1. Expected result: 7.</span></code></pre></div>
+          </li>
+          <li class="trace-step" data-step-label="Return real failure feedback">
+            <span class="index" aria-hidden="true">03</span>
+            <div><h3>Return real failure feedback</h3><p>An actual backend must report an assertion failure with bounded diagnostics, then add that observation to history. <strong>Illustrative feedback:</strong> “Assertion failed for <code>largest_number([1, 7, 3]) == 7</code>.” Exact result fields remain part of the MCP design.</p><p>A printed “tests passed” marker would not count. Controller/protocol status is separate from untrusted candidate output.</p></div>
+          </li>
+          <li class="trace-step" data-step-label="Repair using the observation">
+            <span class="index" aria-hidden="true">04</span>
+            <div><h3>Repair using the observation</h3><p>In a later model iteration, the candidate changes to <code>max(numbers)</code>. A fresh test call is needed; a new source string does not inherit a previous result.</p><pre><code>candidate_source = "def largest_number(numbers):\n    return max(numbers)\n"
+result = run_tests(candidate_source)
+print(result)</code></pre><p>This repaired function satisfies the two displayed assertions. That statement is a hand-checked explanation, not a live tool result or proof for all possible inputs.</p></div>
+          </li>
+          <li class="trace-step" data-step-label="Submit the exact source">
+            <span class="index" aria-hidden="true">05</span>
+            <div><h3>Submit the exact source, not the test call</h3><p>After inspecting real test feedback, the model would finish with the sandbox’s built-in completion function:</p><pre><code>final_answer(candidate_source)</code></pre><p>This ends the solving loop. The planned controller then checks that exact source in fresh confinement; it does <strong>not</strong> automatically ask the model to repair again after final submission.</p></div>
+          </li>
+        </ol>
+        <p class="trace-status" id="trace-status" aria-live="polite" aria-atomic="true">All five steps are available above. JavaScript optionally highlights one at a time.</p>
+      </div>
+      <p class="note"><span class="label">Repair iteration ≠ API retry</span>Recoverable extraction, compilation, execution or assertion failures can become feedback for a <em>new model iteration</em>, consuming the same task budgets. A failed provider request is not automatically retried. Fatal setup failure, cancellation, exhausted budget or unconfirmed cleanup stops the run.</p>
+    </section>
+
+    <section id="verification" aria-labelledby="verification-title">
+      <div class="section-head"><span class="section-number">06</span><h2 id="verification-title">“It ran” is not “it is correct.”</h2></div>
+      <p class="lead">Correctness has at least three levels. Each answers a different question, and none can be replaced by the model’s confidence.</p>
+      <ol class="checks">
+        <li><span class="check-index" aria-hidden="true">1</span><div><h3>Syntax</h3><p>Is the action well-formed Python?</p></div><p>Parent AST parsing checks structure; the confined worker checks compilation context. Valid syntax says nothing about the returned value.</p></li>
+        <li><span class="check-index" aria-hidden="true">2</span><div><h3>Runtime</h3><p>Does it execute under the restrictions?</p></div><p>Exceptions, denied imports, timeouts or crashes are not success. A function can execute normally and still return the wrong answer.</p></li>
+        <li><span class="check-index" aria-hidden="true">3</span><div><h3>Behavior</h3><p>Does this exact source satisfy the tests?</p></div><p>Canonical public assertions provide local evidence. Passing a finite public set is not proof of general correctness; independent hidden evaluation remains necessary.</p></li>
+      </ol>
+      <div class="columns">
+        <div><h3>Fresh final-source verification, planned</h3><p class="small">After completion capture, the MBPP controller would check the required function name/call interface, allow valid helpers and imports, then run the exact submitted source with canonical public imports and tests in a fresh confined worker. Earlier namespace state or a different candidate’s pass is insufficient.</p><p class="small">The current generic <code>LoopRunner.success</code> means <strong>a final answer was captured without an execution error</strong>. It does not mean tests passed. MBPP verification is a separate proposed controller responsibility.</p></div>
+        <div><h3>No tests means unverified</h3><p class="small">An empty public test list is not “all tests passed.” The plan recommends preserving source with <code>success=false</code> and <code>verification_unavailable</code>; that exact output policy is <strong>pending confirmation before activation</strong>.</p><p class="small">Verification also costs startup time and resources. If the final check fails or runs out of budget, report the actual source and failure honestly. Do not reuse old evidence or invent a successful verification.</p></div>
+      </div>
+    </section>
+
+    <section id="finish" aria-labelledby="finish-title">
+      <div class="section-head"><span class="section-number">07</span><h2 id="finish-title">Finish the loop.<br>Then hand over the evidence.</h2></div>
+      <div class="callout"><p><strong><code>final_answer(source)</code> is a built-in sandbox completion function. It is NEVER an MCP tool.</strong> Successful capture terminates the solving loop. The planned fresh final check happens afterward; a failed final check does not automatically start a new solving loop.</p></div>
+      <div class="handoff" aria-label="Submission and evaluation sequence">
+        <div><span class="label">01 / Capture</span><h3>Exact source</h3><p>Submit a source string, not a function object, wrapper call, fenced response or claimed test result. An uncaught later action error suppresses completion capture.</p></div>
+        <div class="arrow" aria-hidden="true">→</div>
+        <div><span class="label">02 / Record</span><h3>Solution JSON</h3><p>The controller writes source, honest status, system prompt, real actions/observations and accurate usage/timing. The final verification is evidence, not an invented extra model iteration.</p></div>
+        <div class="arrow" aria-hidden="true">→</div>
+        <div><span class="label">03 / Evaluate</span><h3>External moulinette</h3><p>A separate evaluator validates the output and independently checks hidden cases. Hidden tests and reference solutions are never provided to the model.</p></div>
+      </div>
+      <pre aria-label="Illustration of the solution field, not a complete output file"><code><span class="code-comment">// Fragment only: a real SolutionOutput needs all required fields.</span>
+<span class="code-comment">// No fabricated success flag or usage totals are shown here.</span>
+<span class="code-key">"solution"</span>: <span class="code-value">"def largest_number(numbers):\n    return max(numbers)\n"</span></code></pre>
+      <p class="small" style="margin-top: 1rem;">The <a href="../student/src/agent_smith/contracts.py">output contract</a> also requires a string task ID, <code>benchmark: "mbpp"</code>, <code>success</code>, iterations, requests, cumulative tokens/time and per-step provenance. Metrics must reconcile with real events; unavailable usage is not a license to invent zeros. The moulinette is independent of both MCP and the provider.</p>
+    </section>
+
+    <section id="limits" aria-labelledby="limits-title">
+      <div class="section-head"><span class="section-number">08</span><h2 id="limits-title">One task. One shared budget.</h2></div>
+      <p class="lead">Repairs are not free restarts. The subject limits captured in the plan apply cumulatively to the whole task, not independently to each attempt.</p>
+      <div class="ruler" aria-label="Cumulative task limits">
+        <div><b>10</b><span>model iterations max</span></div>
+        <div><b>6,000</b><span>input tokens total</span></div>
+        <div><b>1,500</b><span>output tokens total</span></div>
+        <div><b>120 s</b><span>task wall time</span></div>
+      </div>
+      <div class="columns">
+        <div><h3>Account for the whole conversation</h3><p class="small">Input includes system prompt, tool manual, task and retained history sent on each request. Output includes reasoning tokens <strong>exactly once</strong>. Preflight the complete request; reconcile totals with actual provider usage. Bound observations so feedback does not consume the next request’s entire input allowance.</p><p class="small">Iteration count is configurable within <strong>1–10</strong>, never above 10. Automatic API retries: <strong>zero</strong>. Agent repair iterations are permitted within the remaining limits; no task restart, provider fallback or hidden allowance.</p></div>
+        <div><h3>A single deadline, planned</h3><p class="small">Start the task clock at evaluator entry. Loading, qualification, provider requests, tool calls, fresh test workers, final verification and output finalization must fit it. An execution gets at most <code>min(remaining_task_time, sandbox_execution_cap)</code>.</p><p class="small">The current generic runner starts its clock at <code>run()</code>; sharing an earlier controller-owned deadline is still planned. If external MCP activity pauses a worker’s code timer, it must <strong>not pause the task deadline</strong>. This timer/RPC design remains an approval gate.</p></div>
+      </div>
+      <div class="status">
+        <span class="label">Platform &amp; safety envelope</span>
+        <p>The existing native sandbox supports <strong>qualified macOS only</strong>, using private/deprecated interfaces and host-specific qualification. Linux and other unsupported environments must fail closed: <strong>no unrestricted fallback</strong> and no activation of the legacy executor. Seatbelt denies network, fork/exec and access outside admitted roots; per-call admission and restricted imports remain in force.</p>
+        <p style="margin-top: .8rem;">This is a trusted-local, cooperating-host contract—not CPython escape-proof or adversarial-host isolation. Cleanup is <strong>best-effort, not full descendant containment</strong>; returning does not prove quiescence. Unconfirmed cleanup blocks replacement startup. No design here weakens exact shell approval or grants approve-all.</p>
+      </div>
+      <p class="small muted">Compatibility note: the plan records that the moulinette README lists older conflicting limits. It follows the subject and actual validator limits above, not the older README numbers. No evaluator, provider or sandbox run was performed to create this guide.</p>
+    </section>
+
+    <section id="sources" aria-labelledby="sources-title">
+      <div class="section-head"><span class="section-number">09</span><h2 id="sources-title">Trace the design back to code.</h2></div>
+      <p class="lead">These repository links distinguish existing building blocks from proposed integration. They work when this document stays in its <code>docs/</code> directory.</p>
+      <ul class="sources">
+        <li><a href="plans/2026-11-25-mbpp-agent.md">MBPP implementation plan</a>The source of the proposed V.1/V.2/V.3 flow, approval gates and future verification work.</li>
+        <li><a href="../student/README.md">student/README.md</a>Current usage, native platform limits, provider behavior and honest test evidence.</li>
+        <li><a href="../student/agent_mbpp.py">student/agent_mbpp.py</a>Existing CLI scaffold: accepts evaluator flags, then refuses execution.</li>
+        <li><a href="../student/src/agent_smith/contracts.py">contracts.py</a>Existing task schema, output schema and step metrics.</li>
+        <li><a href="../student/src/agent_smith/loop/runner.py">loop/runner.py</a>Injected bounded loop; capture success is not behavioral verification.</li>
+        <li><a href="../student/src/agent_smith/loop/extract.py">loop/extract.py</a>Single Python action extraction and nonexecuting AST validation.</li>
+        <li><a href="../student/src/agent_smith/sandbox/native_session.py">sandbox/native_session.py</a>Native startup, qualification, admission and cleanup ownership.</li>
+        <li><a href="../student/src/agent_smith/sandbox/python_worker.py">sandbox/python_worker.py</a>Confined context compilation, execution and completion capture.</li>
+        <li><a href="../student/src/agent_smith/tools/mbpp.py">tools/mbpp.py</a>Injected test-executor interface; not an MCP server.</li>
+        <li><a href="specs/0004-macos-python-sandbox.md">0004 · Native Python sandbox contract</a>Implemented boundary, qualification evidence and trusted-local limitations.</li>
+        <li><a href="specs/0003-seatbelt-workspace-tools.md">0003 · Seatbelt workspace tools</a>Related admission, filesystem restrictions and per-command shell approval.</li>
+        <li><a href="../student/src/agent_smith/providers/litellm_client.py">providers/litellm_client.py</a>Existing parent-side provider adapter and usage/retry handling.</li>
+      </ul>
+      <p class="note"><span class="label">What this guide does not claim</span>No new runtime, MCP server, dependency, portability guarantee, live benchmark result or security certification. Unknown-server discovery, stdio and streamable HTTP, and broader multi-format extraction must not be described as complete merely because the Python-only flow has been designed.</p>
+    </section>
+    <footer><span>AGENT SMITH / MBPP EXECUTION FIELD GUIDE</span><a href="#main">Back to the beginning ↑</a></footer>
+  </main>
+</div>
+<script>
+  (() => {
+    const trace = document.getElementById('repair-trace');
+    const steps = Array.from(trace.querySelectorAll('.trace-step'));
+    const previous = document.getElementById('trace-prev');
+    const next = document.getElementById('trace-next');
+    const reset = document.getElementById('trace-reset');
+    const status = document.getElementById('trace-status');
+    let current = 0;
+    const show = (index) => {
+      current = Math.max(0, Math.min(steps.length - 1, index));
+      steps.forEach((step, position) => {
+        step.dataset.active = String(position === current);
+        if (position === current) step.setAttribute('aria-current', 'step');
+        else step.removeAttribute('aria-current');
+      });
+      previous.disabled = current === 0;
+      next.disabled = current === steps.length - 1;
+      status.textContent = `Step ${current + 1} of ${steps.length}: ${steps[current].dataset.stepLabel}. All steps remain readable.`;
+    };
+    previous.addEventListener('click', () => show(current - 1));
+    next.addEventListener('click', () => show(current + 1));
+    reset.addEventListener('click', () => show(0));
+    trace.classList.add('enhanced');
+    show(0);
+  })();
+</script>
+</body>
+</html>
