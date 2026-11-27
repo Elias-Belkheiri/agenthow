@@ -1,6 +1,6 @@
 # MCP client, server and sandbox bridge design
 
-**Status:** Architecture approved in the planning conversation; documentation only. Runtime code, SDK installation, protocol activation and verification remain future work.
+**Status:** Architecture approved. Task 0 installed and characterized `mcp==1.30.0` after rejecting the original candidate on security-advisory grounds; Task 1 pure contracts are implemented. Runtime integration/protocol activation remain future work and are blocked on transport hardening review. See the execution plan for evidence.
 
 **Target:** The operator's current qualified native macOS machine, Python 3.10. Unsupported platforms refuse execution. This does not add Linux support.
 
@@ -54,7 +54,7 @@ Only one test job may be live per local MBPP server. Per-process memory qualific
 
 Research performed 2026-11-27 identified official `mcp==1.28.0` as a concrete v1 candidate with PyPI `Requires-Python: >=3.10`. Version-tagged source contains `ClientSession`, `stdio_client`, `streamable_http_client` and `FastMCP`. The latest package metadata was 2.3.0 at research time; do not mix latest/v2 examples with the pinned v1 API.
 
-Proposed initial pin: **`mcp==1.28.0`**, subject to dependency-resolution and security-advisory checks before activation. Pin direct `jsonschema` too if application code imports it, even though MCP already depends on it. Resolve with the existing LiteLLM/httpx/Pydantic lock, inspect resulting changes and stop on conflicts. No package has been installed as part of planning; compatible metadata is not a demonstrated working installation or security audit.
+The initial **`mcp==1.28.0` candidate was rejected at Task 0**: official advisories include client remote-schema retrieval and cross-origin redirect vulnerabilities. The supervisor approved the safety-driven same-v1 substitution **`mcp==1.30.0`** after checking Python >=3.10 metadata, version-tagged sources and advisory ranges. Task 0 installed that exact pin and direct `jsonschema==4.26.0` (the existing locked version, needed for future schema admission), without changing existing dependency versions. Real Python 3.10 smoke/characterization and mocked provider tests passed; no relevant known advisory matched 1.30.0 in the checked sources. This is neither an audit nor evidence of bounded transport safety. Activation remains blocked on pre-parse bounds, stderr handling, reconnect policy and cancellation/ownership review; see the execution plan.
 
 All transport/session context entry and exit occurs in **the same long-lived async owner task**, in the dedicated thread, with LIFO cleanup (`ClientSession` before transport). AnyIO task/cancel-scope ownership must not be split across unrelated `run_coroutine_threadsafe` submissions. A persistent command loop dispatches requests; cancellation may require one supervised child task, but ownership/close remains with the original owner task.
 
@@ -148,13 +148,16 @@ This design does not implement native provider function calling as a substitute 
 
 Required gates: fake transport/unit tests; real SDK stdio fixtures; protocol/worker integration without SDK imports in confinement; real native MBPP tests; responsive cancellation/deadline races; unknown tools/resources/prompts fixtures; streamable HTTP; affected native/chat/provider regressions. Full-suite results must be distinguished from isolated suites and pre-existing failures. One successful MBPP task is not the 4/5 random-task threshold.
 
-Research sources checked without installing packages:
+Version-specific sources (initial planning used v1.28.0; Task 0 rechecked the approved v1.30.0 substitution):
 
-- Version metadata: https://pypi.org/pypi/mcp/1.28.0/json
-- Official versioned client session: https://github.com/modelcontextprotocol/python-sdk/blob/v1.28.0/src/mcp/client/session.py
-- Stdio transport (including environment merge): https://github.com/modelcontextprotocol/python-sdk/blob/v1.28.0/src/mcp/client/stdio/__init__.py
-- HTTP transport: https://github.com/modelcontextprotocol/python-sdk/blob/v1.28.0/src/mcp/client/streamable_http.py
-- FastMCP server: https://github.com/modelcontextprotocol/python-sdk/blob/v1.28.0/src/mcp/server/fastmcp/server.py
+- Rejected candidate metadata: https://pypi.org/pypi/mcp/1.28.0/json
+- Installed version metadata: https://pypi.org/pypi/mcp/1.30.0/json
+- Official advisories: https://github.com/modelcontextprotocol/python-sdk/security/advisories
+- Exact-version advisory queries: https://api.osv.dev/v1/query and https://api.github.com/advisories?ecosystem=pip&affects=mcp%401.30.0
+- Official versioned client session: https://github.com/modelcontextprotocol/python-sdk/blob/v1.30.0/src/mcp/client/session.py
+- Stdio transport (including environment merge): https://github.com/modelcontextprotocol/python-sdk/blob/v1.30.0/src/mcp/client/stdio/__init__.py
+- HTTP transport: https://github.com/modelcontextprotocol/python-sdk/blob/v1.30.0/src/mcp/client/streamable_http.py
+- FastMCP server: https://github.com/modelcontextprotocol/python-sdk/blob/v1.30.0/src/mcp/server/fastmcp/server.py
 - AnyIO cancellation/task ownership: https://anyio.readthedocs.io/en/stable/cancellation.html
 
-No live provider, dataset download, SDK install, runtime activation or full-suite execution occurred while writing this design. Dependency installation and any additional transport hardening or unsupported schema handling must be resolved explicitly during execution, not silently assumed.
+No live provider, dataset download, SDK install, runtime activation or full-suite execution occurred while initially writing this design. The separately authorized Task 0 SDK installation/verification is recorded in the execution plan; it does not authorize runtime activation. Additional transport hardening and unsupported schema handling remain explicit review gates.
