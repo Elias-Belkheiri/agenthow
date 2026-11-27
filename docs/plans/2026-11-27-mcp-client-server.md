@@ -224,6 +224,13 @@ def test_late_completion_cannot_satisfy_a_new_generation():
 3. Document explicit stdio root-server invocation, HTTP configuration, private task config lifetime, discovery/manual aliases, tool/report schema, timeout/cancellation behavior, startup/resource costs and cleanup limits. Publish no fabricated benchmark results. Broader MBPP evaluator activation and live provider testing stay under the earlier plan and require their own authorization/gates.
 4. Inspect/stage only relevant files and commit `docs: document verified threaded MCP sandbox integration` after @verification-before-completion. No push unless requested.
 
+## Execution evidence — 2026-11-27
+
+- **Task 1 implemented and reviewed:** six new pure contract/test files under `student/src/agent_smith/{mcp,mbpp}/` and `student/tests/{mcp,mbpp}/`. Generic MCP values and MBPP test reports remain separate; no SDK imports, process/network activity or runtime activation.
+- Specification review passed. Quality review found whole-output JSON serialization could amplify shared strings into roughly 512 MiB before rejecting the 64 KiB payload. A safe parent spy confirmed the path without allocating the oversized output. The fix checks incremental encoded chunks before retention/join; targeted re-review passed with no remaining findings in scope.
+- Parent independently ran from `student/`: `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest --noconftest -q tests/mcp/test_contracts.py tests/mbpp/test_contracts.py tests/tools/test_mbpp.py tests/test_contracts.py`: **236 passed in 0.37s**, exit 0. This four-file isolated result is not a full-suite pass, SDK compatibility test or runtime integration result.
+- **Task 0 remains gated:** the operator has not yet approved SDK installation or dependency/lock changes. Tasks 2–14 remain unimplemented. Existing unrelated listing-test edits and untracked evaluator files were preserved.
+
 ## Execution handoff
 
 Choose direct sequential implementation or explicitly authorize delegated execution. Start with Task 0's compatibility/installation gate and Task 1 contracts. Keep protocol, thread runtime and testing changes inactive until their tests and security-contract review pass; do not turn all components on in a single unreviewed commit.
