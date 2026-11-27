@@ -40,6 +40,8 @@ Read before executing: `AGENTS.md`, `student/README.md`, `agentsmith.pdf` V.1/V.
 
 ## Approval and compatibility gates
 
+**2026-11-27 architecture update:** The operator confirmed the current macOS host and approved the official Python MCP SDK, a dedicated parent-owned MCP I/O thread, local stdio first with HTTP parity, frozen discovery, private public-test configuration, fail-fast fresh test workers and shared MCP final verification. The [approved MCP design](2026-11-27-mcp-client-server-design.md) and [detailed MCP execution plan](2026-11-27-mcp-client-server.md) supersede the exploratory MCP choices in Tasks 5–7 below. Dependency installation, implementation/security activation and runtime verification remain future gates; the no-public-tests evaluator success policy is not settled by that approval.
+
 Before runtime activation, confirm the target OS/architecture. The existing backend is qualified native macOS only. If examination requires Linux or another unsupported platform, stop for a separately approved sandbox design; never activate the legacy executor or an unconfined subprocess as fallback.
 
 Before MCP implementation, approve a concrete transport/security design and dependency choice. Requirements include stdio and streamable HTTP, unknown-server discovery, tools/resources/prompts exposure, schema-derived manual and sandbox-callable wrappers. An initial Python-only MBPP milestone must not be described as completion of multi-format extraction or the complete project.
@@ -174,6 +176,8 @@ Design the fixed worker-side harness before implementation: the current restrict
 
 ## Task 6: MCP transport and broker design gate
 
+**Superseded for execution:** Use the approved 2026-11-27 design and detailed plan linked above. Retain this section as historical context; do not create a second conflicting MCP design/spec from it.
+
 **Files:**
 - Create `docs/specs/0005-mbpp-agent.md` with a dedicated MCP boundary section before transport implementation.
 - Record any prerequisite sandbox RPC design in that spec, with exact changes to staging/protocol/worker/native transport.
@@ -196,6 +200,8 @@ Use fake transport tests before any real server/network. Obtain approval for bou
 **Commit:** `docs: specify bounded MCP integration for MBPP`.
 
 ## Task 7: MCP server, discovery and sandbox wrappers
+
+**Superseded for execution:** Follow the 2026-11-27 detailed MCP plan, including its fixed native test operation and SDK/thread/protocol gates. Its implemented contract will be `docs/specs/0005-mcp-sandbox-bridge.md`; the MBPP evaluator contract remains separate.
 
 **Proposed files (final exact protocol edits are fixed by Task 6):**
 - Create `mcp_tools_mbpp.py` at repository root.
