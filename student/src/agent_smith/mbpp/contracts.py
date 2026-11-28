@@ -1,7 +1,9 @@
 """Bounded fail-fast observations, not an implementation of test execution.
 
-Indices are one-based. Completed assertions form a prefix; an interrupted test
-is identified by test_index but remains in not_run (not completed). Load errors
+Indices are one-based. Completed assertions form a prefix; an observed active
+test is identified by test_index but remains in not_run (not completed). Parent
+interruptions may occur between tests or after all passes, without an active
+index; neither is verified success. Load errors, including invalid test source,
 happen before that prefix. Diagnostics are rejected when oversized: producers
 must truncate explicitly and set truncated, never silently lose bookkeeping.
 """
@@ -68,7 +70,7 @@ class MBPPTestReport(BaseModel):
                     or self.error_code not in (None, 'assertion_failed')):
                 raise ValueError('failed requires the first failed assertion index')
         elif self.status == 'error':
-            if self.error_code in ('candidate_load_error', 'import_load_error'):
+            if self.error_code in ('candidate_load_error', 'import_load_error', 'test_load_error'):
                 if (self.passed or self.failed or self.errored or self.test_index is not None
                         or self.not_run != self.total):
                     raise ValueError('load errors leave every test not_run')
@@ -78,13 +80,9 @@ class MBPPTestReport(BaseModel):
         else:  # timeout or infrastructure_error: no fabricated completed test
             if self.error_code is None or self.failed or self.errored:
                 raise ValueError('interruption requires an error code and no failed/errored assertion')
-            if self.total and self.not_run == 0:
-                raise ValueError('interruption must leave tests not completed')
             if self.test_index is not None:
                 if self.test_index != self.passed + 1 or not self.not_run:
                     raise ValueError('interrupted test belongs to not_run after the passed prefix')
-            elif self.status == 'timeout' and self.passed:
-                raise ValueError('timeout after completed tests must identify the interrupted test')
         return self
 
     def _no_failure_metadata(self) -> None:

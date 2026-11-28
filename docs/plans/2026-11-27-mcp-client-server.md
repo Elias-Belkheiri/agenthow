@@ -298,6 +298,13 @@ The 16 tests exercise real installed APIs with a tiny trusted finite stdio fixtu
 - Parent independently ran from `student/`: `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest --noconftest -q tests/sandbox/test_test_protocol.py tests/sandbox/test_protocol.py tests/sandbox/test_bootstrap_protocol.py tests/sandbox/test_tool_protocol.py tests/mbpp/test_contracts.py`: **493 passed in 0.34s**, exit 0. Isolated data-contract tests only; no native execution, full-suite or application MCP integration claim.
 - Next prerequisites: correct parent `MBPPTestReport` mapping for pre-progress `test_load_error`, interruption between tests and all-passes-before-terminal failure; then implement/review the fixed worker and explicitly selected private native test mode with actual confinement tests. No public testing or MCP authority is enabled. The Task 0 transport-hardening activation gate remains CLOSED.
 
+### Task 3-A2 parent acceptance — truthful report states
+
+- `MBPPTestReport` now admits pre-progress `test_load_error`, parent interruptions between tests with no observed active index, and parent interruptions after all pass events but before a final report. Counts remain truthful and overall status remains `timeout`/`infrastructure_error`, never a verified pass. If an active index exists, it must still be the next uncompleted test.
+- Added regression tests before changing the validator; preserved strict counters, fail-fast accounting, diagnostics and immutable snapshots. Updated only the inactive test-protocol module's explanatory docstring outside the model/tests. Runtime mapping adapter and native execution remain pending.
+- Specification and independent quality reviews passed with no findings. Parent independently ran the seven-file isolated selection (`tests/mbpp/test_contracts.py`, `tests/sandbox/test_test_protocol.py`, `tests/sandbox/test_protocol.py`, `tests/sandbox/test_tool_protocol.py`, `tests/mcp/test_contracts.py`, `tests/tools/test_mbpp.py`, `tests/test_contracts.py`): **697 passed in 0.63s**, exit 0. This is not full-suite or native-integration evidence.
+- Task 3 is still partial: fixed worker/private native mode and qualified execution tests have not been implemented. SDK transport-hardening activation gate remains CLOSED; unrelated user changes remain untouched.
+
 ## Execution handoff
 
 Choose direct sequential implementation or explicitly authorize delegated execution. Start with Task 0's compatibility/installation gate and Task 1 contracts. Keep protocol, thread runtime and testing changes inactive until their tests and security-contract review pass; do not turn all components on in a single unreviewed commit.

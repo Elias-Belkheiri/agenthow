@@ -29,10 +29,11 @@ Only a complete nonempty passing report has verified=True. TestExecution with
 report=None represents parent failure or typed control flow, preserving only
 validated passed progress and active index; interrupted tests remain not_run.
 All passes followed by missing terminal is still unverified infrastructure
-failure with not_run=0, never an invented unfinished test. Current MBPPTestReport
-cannot map that case or test_load_error truthfully: mapping policy/regressions
-are deferred, and this module imports no parent models. ControlFlow is data;
-future native integration must preserve KeyboardInterrupt/SystemExit semantics.
+failure with not_run=0, never an invented unfinished test. MBPPTestReport can
+represent these parent failure states and test_load_error; runtime adapter and
+native integration remain pending, and this module imports no parent models.
+ControlFlow is data; future native integration must preserve
+KeyboardInterrupt/SystemExit semantics.
 
 Collector settings are trusted parent-only: default 64 KiB/stream, 4 MiB total
 wire (including raw stderr), 4096 events; configurable ceilings match generic
