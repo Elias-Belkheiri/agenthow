@@ -21,7 +21,7 @@ from .workspace_policy import SYSTEM_RUNTIME, _overlaps
 
 _SOURCE_DIR = Path(__file__).resolve().parent
 _SOURCES = ('protocol.py', 'bootstrap_protocol.py', 'python_bootstrap.py', 'memory_probe.py',
-            'python_worker.py', 'final_answer.py')
+            'python_worker.py', 'final_answer.py', 'test_worker.py', 'test_protocol.py')
 MAX_SOURCE_BYTES = 65536
 CANARY_BYTES = b'agenthoe-outside-canary-v1'
 

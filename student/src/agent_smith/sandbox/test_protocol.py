@@ -25,15 +25,18 @@ ALL progress and leave every test not_run. A per-test failure/error completes
 one outstanding started index. All counters must agree with the trusted job
 and validated contiguous started/passed prefix, not child-claimed totals.
 
-Only a complete nonempty passing report has verified=True. TestExecution with
-report=None represents parent failure or typed control flow, preserving only
-validated passed progress and active index; interrupted tests remain not_run.
+verified=True requires BOTH overall status='passed' and a complete nonempty
+validated passing report. report=None represents parent failure without a normal
+validated terminal or typed control flow, preserving only validated passed
+progress and active index; interrupted tests remain not_run. A native owner may
+retain a completed validated report after finalization timeout/cancellation:
+report counts/index/diagnostic are observational evidence, NOT overall run-success
+authority. Overall status/error reflect supervision and verified remains false.
 All passes followed by missing terminal is still unverified infrastructure
 failure with not_run=0, never an invented unfinished test. MBPPTestReport can
-represent these parent failure states and test_load_error; runtime adapter and
-native integration remain pending, and this module imports no parent models.
-ControlFlow is data; future native integration must preserve
-KeyboardInterrupt/SystemExit semantics.
+represent parent failure states and test_load_error; runtime mapping remains
+pending, and this module imports no parent models. ControlFlow is data; native
+integration must preserve KeyboardInterrupt/SystemExit semantics.
 
 Collector settings are trusted parent-only: default 64 KiB/stream, 4 MiB total
 wire (including raw stderr), 4096 events; configurable ceilings match generic
@@ -262,7 +265,11 @@ class TestFrameDecoder:
 
 @dataclass(frozen=True)
 class TestExecution:
-    """Collector-produced snapshot; no claim about execution/confinement by itself."""
+    """Validated observations, with overall status separate from terminal evidence.
+
+    A native owner may retain report after a finalization timeout/cancellation;
+    report presence alone never establishes overall success or confinement.
+    """
 
     status: str
     total: int
@@ -293,7 +300,8 @@ class TestExecution:
 
     @property
     def verified(self) -> bool:
-        return self.report is not None and self.report.status == 'passed'
+        return (self.status == 'passed' and self.report is not None
+                and self.report.status == 'passed')
 
 
 class TestEventCollector:

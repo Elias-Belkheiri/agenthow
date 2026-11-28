@@ -63,7 +63,23 @@ def validate_confined(message: dict, nonce: str) -> None:
 
 
 def validate_activation(message: dict, nonce: str) -> dict:
-    _header(message, 'activate', {'version', 'type', 'nonce', 'authorized_imports',
+    return _validate_activation(message, nonce, 'activate')
+
+
+def validate_test_activation(message: dict, nonce: str) -> dict:
+    """Distinct fixed-test activation; no worker/module/callback selectors."""
+    return _validate_activation(message, nonce, 'activate_tests')
+
+
+def validate_tests_ready(message: dict, nonce: str) -> None:
+    _header(message, 'ready_tests', {'version', 'type', 'nonce', 'capability'})
+    if (type(message['nonce']) is not str or message['nonce'] != nonce
+            or type(message['capability']) is not str or message['capability'] != 'run_tests'):
+        raise ProtocolError('invalid fixed-test readiness')
+
+
+def _validate_activation(message: dict, nonce: str, kind: str) -> dict:
+    _header(message, kind, {'version', 'type', 'nonce', 'authorized_imports',
         'allowed_directories', 'max_code_bytes', 'max_stdout_bytes', 'max_stderr_bytes'})
     if type(message['nonce']) is not str or message['nonce'] != nonce:
         raise ProtocolError('activation nonce mismatch')

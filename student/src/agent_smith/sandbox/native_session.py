@@ -87,21 +87,36 @@ class NativeBackend:
             events.finish()
             if len(events.messages) != 1: raise ProtocolError('unexpected confinement events')
             self._stage.verify_confined(events.messages.pop())
-            message = {'version': 1, 'type': 'activate', 'nonce': self._stage.nonce,
-                'authorized_imports': list(self.config.authorized_imports),
-                'allowed_directories': [str(p) for p in self._stage.policy.writable_roots[:-1]],
-                'max_code_bytes': self.config.max_code_bytes,
-                'max_stdout_bytes': self.config.max_stdout_bytes,
-                'max_stderr_bytes': self.config.max_stderr_bytes}
+            message = self._activation_message()
             self._transport.pump(encode_frame(message), events.feed, events.stderr,
                 lambda: bool(events.messages), deadline=deadline, cancelled=self.cancelled, wire_cap=65536)
             events.finish()
-            if events.messages != [{'version': 1, 'type': 'ready', 'nonce': self._stage.nonce}]:
-                raise ProtocolError('invalid qualified readiness')
+            self._validate_ready(events.messages)
             self._transport.check_idle()
             self._ready = True
         except TransportStopped as exc:
             raise _Stopped(exc.status) from exc
+
+    def _activation_message(self):
+        return {'version': 1, 'type': 'activate', 'nonce': self._stage.nonce,
+            'authorized_imports': list(self.config.authorized_imports),
+            'allowed_directories': [str(p) for p in self._stage.policy.writable_roots[:-1]],
+            'max_code_bytes': self.config.max_code_bytes,
+            'max_stdout_bytes': self.config.max_stdout_bytes,
+            'max_stderr_bytes': self.config.max_stderr_bytes}
+
+    def _validate_ready(self, messages):
+        if messages != [{'version': 1, 'type': 'ready', 'nonce': self._stage.nonce}]:
+            raise ProtocolError('invalid qualified readiness')
+
+    def _prepare_exchange(self, request):
+        collector = EventCollector(request['id'], operation=request['op'],
+            stdout_bytes=self.config.max_stdout_bytes, stderr_bytes=self.config.max_stderr_bytes,
+            max_wire_bytes=64*1024*1024, max_events=65536)
+        return request, collector
+
+    def _encode_request(self, request):
+        return encode_frame(request)
 
     def admit(self):
         if not self._ready: raise RuntimeError('native session not ready')
@@ -109,13 +124,11 @@ class NativeBackend:
 
     def exchange(self, request, *, timeout_seconds):
         if not self._ready or self._busy: raise RuntimeError('native backend unavailable/reentrant')
-        collector = EventCollector(request['id'], operation=request['op'],
-            stdout_bytes=self.config.max_stdout_bytes, stderr_bytes=self.config.max_stderr_bytes,
-            max_wire_bytes=64*1024*1024, max_events=65536)
+        request, collector = self._prepare_exchange(request)
         self._busy = True
         try:
             self._transport.check_idle()
-            self._transport.pump(encode_frame(request), collector.feed, collector.feed_stderr,
+            self._transport.pump(self._encode_request(request), collector.feed, collector.feed_stderr,
                 lambda: collector.terminal_received, deadline=time.monotonic()+timeout_seconds,
                 cancelled=self.cancelled)
             return collector.finish()

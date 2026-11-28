@@ -10,6 +10,12 @@ deprecated macOS interfaces, tested on this host—not arbitrary-platform certif
 MCP, Linux, benchmark/provider integration remain deferred. See the
 [contract and verification results](../docs/specs/0004-macos-python-sandbox.md).
 
+A **private fixed-test native mode** now supplies an MBPP prerequisite: fresh
+confined source/test execution with fail-fast progress and explicit lifecycle
+ownership. It is not a public sandbox command or a working MBPP evaluator/MCP
+integration. See the [private-mode contract](../docs/specs/0004-macos-python-sandbox.md#private-fixed-test-native-slice-task-3-b)
+and [current execution evidence](../docs/plans/2026-11-27-mcp-client-server.md).
+
 ## Standalone Python sandbox quick start
 
 From `student/`, with the existing virtualenv (no package installation needed):

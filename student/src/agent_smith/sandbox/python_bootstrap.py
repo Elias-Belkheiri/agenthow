@@ -15,7 +15,8 @@ if __name__ == '__main__':
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from agent_smith.sandbox.bootstrap_protocol import (
-    read_message, validate_close, validate_setup, validate_qualification, validate_activation, write_message,
+    read_message, validate_close, validate_setup, validate_qualification, validate_activation,
+    validate_test_activation, write_message,
 )
 
 
@@ -75,9 +76,16 @@ def main(stdin=None, stdout=None, stderr=None) -> int:
         if command.get('type') == 'qualify_memory':
             from agent_smith.sandbox.memory_probe import run_probe
             run_probe(validate_qualification(command, setup['nonce']), stdout)
+        elif command.get('type') == 'activate_tests':
+            config = validate_test_activation(command, setup['nonce'])
+            from agent_smith.sandbox.test_worker import FixedTestWorker
+            worker = FixedTestWorker(config, stdout)
+            write_message(stdout, {'version': 1, 'type': 'ready_tests',
+                                  'nonce': setup['nonce'], 'capability': 'run_tests'})
+            worker.run(stdin)
         elif command.get('type') == 'activate':
-            from agent_smith.sandbox.python_worker import Worker
             config = validate_activation(command, setup['nonce'])
+            from agent_smith.sandbox.python_worker import Worker
             worker = Worker(config, stdout)
             write_message(stdout, {'version': 1, 'type': 'ready', 'nonce': setup['nonce']})
             worker.run(stdin)

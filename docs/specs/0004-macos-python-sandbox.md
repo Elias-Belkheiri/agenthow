@@ -592,3 +592,74 @@ supervision. The authoritative completion checklist is fully recorded.
 MCP, Linux, benchmark wiring and live providers remain deferred.
 Existing chat approval, fail-closed setup and best-effort descendant-cleanup
 limitations are unchanged.
+
+## Private fixed-test native slice (Task 3-B)
+
+This is a private testing prerequisite, **not SDK/application MCP activation**.
+Existing action-v1 activation/readiness, `SandboxSession`, native factory and REPL
+remain unchanged. Staging adds only fixed `test_worker.py` and `test_protocol.py`.
+`activate_tests` has exactly the existing `activate` fields (version, type, nonce,
+authorized_imports, allowed_directories, max_code_bytes, max_stdout_bytes,
+max_stderr_bytes), with a distinct type. The qualified parent requires exactly
+`{version:1,type:"ready_tests",nonce,capability:"run_tests"}`. Extra fields, wrong
+nonce/capability and cross-mode source requests refuse before source execution.
+No arbitrary worker/module/callback selector or tool capability exists.
+
+`FixedTestWorker` uses only the narrow existing import/open/output primitives,
+not the action handler or completion namespace. Every import string, candidate
+and canonical test compiles before **any** execution, with `dont_inherit=True`
+and `optimize=0`. Syntax failures identify import/candidate/test load errors
+before progress. Imports then candidate then tests execute in a fresh namespace;
+bookkeeping and the compiled canonical tuple remain outside it. Fresh safe
+builtins precede each assertion. Typed started/passed events and fail-fast test
+reports are separate from printed text; empty tests remain unverified. Candidate
+`final_answer` is merely an ordinary symbol. Diagnostics do not invoke exception
+str/repr or metaclass-name hooks. This remains trusted-local defense in depth,
+not adversarial CPython-proof report authenticity.
+
+`native_tests._NativeTestRun(config, *, task_deadline, cancelled=...).run(job)`
+accepts a codec `TestJob` or exact request, freezes it before launch, and permits
+one job only. Supplied `allowed_directories` must be explicitly empty; the owner
+clones settings with a dedicated fresh private root, never operator directories.
+Combined decoded source is additionally bounded by configured `max_code_bytes`
+(default 64 KiB), without expanding the codec's per-string/count/aggregate caps.
+The backend reuses native qualification, admission, transport, exit attribution
+and cleanup; it shares the action backend's pending-ownership registry. Normal
+test workers await EOF/close after their terminal and reject a second job.
+
+The absolute monotonic task deadline includes validation, startup/qualification,
+admission and finalization; exchange is also clipped to configured execution
+time. Parent resource/protocol failures retain validated passed prefixes and
+bounded output, never a worker-asserted OOM. Concrete timeout/cancel observations
+use typed parent statuses. If timeout/cancellation is observed after a validated
+normal terminal during finalization, its report remains observed test evidence:
+counts, test index, error code and diagnostic are preserved, while overall
+status/error reflect supervision. `verified` requires both overall `passed` and
+a validated passing report; report presence alone is not overall run success.
+Without a normal validated terminal, parent failures still have `report=None`
+and retain only validated progress. Pre-exchange setup/qualification/admission refusal
+raises sanitized `NativeTestSetupError`, not a fictional worker crash; malformed
+exchange traffic becomes protocol_error. Invalid input raises before launch.
+Close always runs. Control flow is recorded in `last_result` before propagation;
+cleanup cannot replace a primary exception/control flow. Unconfirmed cleanup
+retains backend, private root and owning TemporaryDirectory objects, sets
+`cleanup_failed` and blocks replacement through the shared registry. Without a
+primary exception, it raises `NativeTestCleanupError` rather than returning even
+an observed passing/failed report; `last_result` remains diagnostic evidence.
+
+Each job uses two sequential qualification probes plus one worker. At the tested
+64 MiB setting the control cap is 192 MiB and probes touch 96 MiB; these are
+per-process budgets, not aggregate host containment. One observed qualified
+passing call including cleanup took 0.365 seconds on the operator host, not a
+latency guarantee. Existing per-child close has its own two-second grace;
+filesystem/kernel stalls are not hard real-time bounded. Best-effort cleanup is
+not full descendant containment. Server serialization/configuration, report
+mapping, MCP transport hardening and application activation remain future work.
+
+Parent acceptance for this private slice: the required isolated native/legacy
+selection passed **469 tests in 26.43s, no skips**. Full suite: **2008 passed,
+6 documented baseline failures, 1 skipped, 7 warnings in 62.32s**—not a full-suite
+pass. The baseline regex, readiness subprocess-import and four user listing
+failures were not fixed; six source-module collection warnings and the existing
+Pydantic warning were reported. See the MCP execution plan for exact evidence
+and the two reviewed regression fixes; no MCP integration/benchmark claim.

@@ -192,3 +192,55 @@ def test_execute_request_never_compiles_or_runs_at_bootstrap_barrier(roots, when
             events = FrameDecoder().feed(output['stdout'])
             assert len(events) == 1 and events[0]['type'] == 'confined'
             staged.verify_confined(events[0])
+
+
+@pytest.mark.parametrize('changes', [{'nonce':'b'*32}, {'worker':'python_worker'},
+                                    {'capability':'execute'}, {'max_code_bytes':True}])
+def test_invalid_test_activation_never_imports_selected_worker(monkeypatch, changes):
+    import builtins
+    from tests.sandbox.test_activation import command
+    original = builtins.__import__
+    def importing(name, *args, **kwargs):
+        if name in ('agent_smith.sandbox.test_worker', 'agent_smith.sandbox.python_worker'):
+            pytest.fail('invalid activation imported an execution worker')
+        return original(name, *args, **kwargs)
+    monkeypatch.setattr(builtins, '__import__', importing)
+    monkeypatch.setattr(bootstrap, '_apply_seatbelt', lambda *args: None)
+    monkeypatch.setattr(bootstrap, '_probe', lambda *args: None)
+    incoming = io.BytesIO(encode_frame(setup_message()) + encode_frame(
+                         command(type='activate_tests', **changes)))
+    outgoing, errors = io.BytesIO(), io.BytesIO()
+    assert bootstrap.main(incoming, outgoing, errors) == 1
+    assert FrameDecoder().feed(outgoing.getvalue()) == [
+        dict(version=1, type='confined', nonce='a'*32)]
+    assert errors.getvalue() == b'bootstrap setup failed\n'
+
+
+def test_test_activation_emits_exact_capability_only_after_confinement(monkeypatch):
+    import builtins
+    from types import SimpleNamespace
+    from tests.sandbox.test_activation import command
+    calls = []
+    class FixedWorker:
+        def __init__(self, config, output):
+            calls.append('initialize')
+        def run(self, stdin):
+            calls.append('idle')  # No job or source ever executes in this fake.
+    original = builtins.__import__
+    def importing(name, *args, **kwargs):
+        if name == 'agent_smith.sandbox.test_worker':
+            calls.append('import-tests')
+            return SimpleNamespace(FixedTestWorker=FixedWorker)
+        if name == 'agent_smith.sandbox.python_worker':
+            pytest.fail('test mode selected action worker')
+        return original(name, *args, **kwargs)
+    monkeypatch.setattr(builtins, '__import__', importing)
+    monkeypatch.setattr(bootstrap, '_apply_seatbelt', lambda *args: calls.append('confine'))
+    monkeypatch.setattr(bootstrap, '_probe', lambda *args: calls.append('probe'))
+    incoming = io.BytesIO(encode_frame(setup_message()) + encode_frame(command(type='activate_tests')))
+    outgoing, errors = io.BytesIO(), io.BytesIO()
+    assert bootstrap.main(incoming, outgoing, errors) == 0
+    assert calls == ['confine','probe','import-tests','initialize','idle']
+    assert FrameDecoder().feed(outgoing.getvalue()) == [dict(version=1, type='confined', nonce='a'*32),
+        dict(version=1, type='ready_tests', nonce='a'*32, capability='run_tests')]
+    assert errors.getvalue() == b''
