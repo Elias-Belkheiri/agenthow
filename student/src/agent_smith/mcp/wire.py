@@ -6,12 +6,13 @@ This is not the native four-byte framing protocol or a transport/session owner.
 
 Engineering wire limits do NOT replace the smaller semantic argument/result and
 schema/manual limits. JSON objects, encoded strings and SDK copies allocate extra
-memory: these bounds are not an RSS guarantee. Outgoing SessionMessage projection,
-method-specific admission and complete normalized result budgeting remain separate
-transport/client gates. A future result formatter must reserve SDK envelope and
-text/structured duplication overhead within the semantic 64 KiB ToolOutcome cap,
-not treat this larger wire cap as permission to exceed it. Only exact plain JSON
-dictionaries can be encoded here.
+memory: these bounds are not an RSS guarantee. The outgoing adapter only projects
+already-generic SDK envelopes. Admission BEFORE SDK operations (which may already
+call model_dump), and complete normalized result budgeting remain separate gates.
+A future result formatter must reserve SDK envelope and text/structured duplication
+overhead within the semantic 64 KiB ToolOutcome cap,
+not treat this larger wire cap as permission to exceed it. The plain encoder only
+accepts exact JSON dictionaries; the separate SDK adapter is not a general serializer.
 """
 
 from collections.abc import Iterator
@@ -22,8 +23,9 @@ import re
 from types import MappingProxyType
 
 from mcp.shared.message import SessionMessage
-from mcp.types import (JSONRPCError, JSONRPCMessage, JSONRPCNotification,
+from mcp.types import (ErrorData, JSONRPCError, JSONRPCMessage, JSONRPCNotification,
                        JSONRPCRequest, JSONRPCResponse)
+from pydantic.fields import FieldInfo
 
 MAX_CHUNK_BYTES = 8192
 MAX_LINE_BYTES = 2 * 1024 * 1024
@@ -207,6 +209,12 @@ def _validate_envelope(data: object) -> SessionMessage:
 
 
 def _check_plain(data: object, limits: WireLimits) -> None:
+    """The public plain-data path never permits SDK models or projection views."""
+    _check_graph(data, limits)
+
+
+def _check_graph(data: object, limits: WireLimits, *,
+                 views: tuple['_EnvelopeView', ...] = ()) -> None:
     """Iterative path-aware traversal; sharing counts each occurrence, cycles fail.
 
     Iterators avoid copying wide containers onto a work stack. An aggregate
@@ -250,7 +258,12 @@ def _check_plain(data: object, limits: WireLimits) -> None:
                 _error('wire_plain_data')
             if sum('0' <= digit <= '9' for digit in repr(value)) > limits.max_numeric_digits:
                 _error('wire_numeric_limit')
-        elif kind in (dict, list):
+        elif kind is _EnvelopeView and any(value is view for view in views):
+            # Only adapter-created identities, not views/models embedded by callers.
+            ancestors.add(id(value))
+            children = (child for pair in value.items() for child in pair)
+            stack.append((children, depth, id(value)))
+        elif kind is dict or kind is list:
             if id(value) in ancestors:
                 _error('wire_structure_limit')
             if len(value) > limits.max_nodes:
@@ -267,6 +280,173 @@ def _check_plain(data: object, limits: WireLimits) -> None:
             stack.append((children, depth, id(value)))
         else:
             _error('wire_plain_data')
+
+
+# Fixed to the pinned SDK's generic wire classes, in public model_fields order.
+_REQUEST_FIELDS = (('method', True), ('params', False), ('jsonrpc', True), ('id', True))
+_NOTIFICATION_FIELDS = (('method', True), ('params', False), ('jsonrpc', True))
+_RESPONSE_FIELDS = (('jsonrpc', True), ('id', True), ('result', True))
+_ERROR_FIELDS = (('jsonrpc', True), ('id', True), ('error', True))
+_ERROR_DATA_FIELDS = (('code', True), ('message', True), ('data', False))
+
+
+def _model_storage(model: object, schema: tuple[tuple[str, bool], ...],
+                   limits: WireLimits) -> tuple[dict, dict]:
+    """Read only exact pinned classes after the caller's identity check.
+
+    Compatibility assumption: Pydantic stores declared fields in __dict__ and
+    extras in __pydantic_extra__. Raw access avoids model properties/serializers;
+    public model_fields must still match the pinned, unaliased generic schema.
+    All physical keys/counts are checked, including excluded None extensions,
+    before lookups or shallow copies. No instance revalidation is trusted.
+    """
+    public_fields = type(model).model_fields
+    if type(public_fields) is not dict or len(public_fields) != len(schema):
+        _error('wire_envelope')
+    if any(type(key) is not str for key in public_fields):
+        _error('wire_envelope')
+    if tuple(public_fields) != tuple(name for name, _ in schema):
+        _error('wire_envelope')
+    for name, required in schema:
+        field = public_fields[name]
+        if (type(field) is not FieldInfo or field.alias is not None
+                or field.serialization_alias is not None or field.exclude is not None
+                or field.is_required() is not required):
+            _error('wire_envelope')
+    values = object.__getattribute__(model, '__dict__')
+    extras = object.__getattribute__(model, '__pydantic_extra__')
+    if type(values) is not dict or (extras is not None and type(extras) is not dict):
+        _error('wire_plain_data')
+    if extras is None:
+        extras = {}
+    if len(values) + len(extras) > limits.max_nodes:
+        _error('wire_structure_limit')
+    string_bytes = 0
+    for storage in (values, extras):
+        for key in storage:
+            if type(key) is not str:
+                _error('wire_plain_data')
+            if len(key) > limits.max_line_bytes:
+                _error('wire_line_limit')
+            string_bytes += len(key.encode('utf-8'))
+            if string_bytes > limits.max_line_bytes:
+                _error('wire_line_limit')
+    for key in values:
+        if key not in public_fields:
+            _error('wire_envelope')
+    for key in extras:
+        if key in public_fields:
+            _error('wire_envelope')
+    for name, required in schema:
+        if required and name not in values:
+            _error('wire_envelope')
+    return values, extras
+
+
+@dataclass(frozen=True)
+class _EnvelopeView:
+    """Internal lazy JSON-object view; never accepted from an external payload."""
+
+    values: dict
+    extras: dict
+    schema: tuple[tuple[str, bool], ...]
+    error: '_EnvelopeView | None' = None
+
+    def items(self) -> Iterator[tuple[str, object]]:
+        for name, required in self.schema:
+            value = self.values.get(name)
+            # Required values were shape-checked before any omission.
+            if required or value is not None:
+                yield name, self.error if name == 'error' and self.error is not None else value
+        for key, value in self.extras.items():
+            if value is not None:
+                yield key, value
+
+
+def encode_session_message(message: SessionMessage, *,
+                           limits: WireLimits = _DEFAULT_LIMITS) -> bytes:
+    """Boundedly project four exact SDK generic envelopes, then encode one frame.
+
+    Session metadata is never read. Optional model fields and extension values
+    equal to None are omitted like SDK exclude_none=True; nested plain JSON nulls
+    remain. Only JSONRPCError.error may contain exact ErrorData, nowhere else.
+    This does not bound earlier SDK operation model_dump calls: callers still
+    require semantic admission BEFORE invoking those operations. No I/O occurs.
+    """
+    _limits(limits)
+    try:
+        if type(message) is not SessionMessage:
+            _error('wire_envelope')
+        # SessionMessage is an unslotted dataclass. Even object.__getattribute__
+        # of 'message' could compare a hostile instance-dictionary key. Validate
+        # physical storage first; metadata VALUES are never accessed.
+        session_values = object.__getattribute__(message, '__dict__')
+        if type(session_values) is not dict:
+            _error('wire_plain_data')
+        if len(session_values) > 2:
+            _error('wire_envelope')
+        for key in session_values:
+            if type(key) is not str:
+                _error('wire_plain_data')
+            if key not in ('message', 'metadata'):
+                _error('wire_envelope')
+        if 'message' not in session_values:
+            _error('wire_envelope')
+        wrapper = session_values['message']
+        if type(wrapper) is not JSONRPCMessage:
+            _error('wire_envelope')
+        wrapper_values, wrapper_extras = _model_storage(wrapper, (('root', True),), limits)
+        if wrapper_extras:
+            _error('wire_envelope')
+        root = wrapper_values['root']
+        kind = type(root)
+        if kind is JSONRPCRequest:
+            schema, forbidden = _REQUEST_FIELDS, ('result', 'error')
+        elif kind is JSONRPCNotification:
+            schema, forbidden = _NOTIFICATION_FIELDS, ('id', 'result', 'error')
+        elif kind is JSONRPCResponse:
+            schema, forbidden = _RESPONSE_FIELDS, ('method', 'error')
+        elif kind is JSONRPCError:
+            schema, forbidden = _ERROR_FIELDS, ('method', 'result')
+        else:
+            _error('wire_envelope')
+        values, extras = _model_storage(root, schema, limits)
+        if any(key in extras for key in forbidden):
+            _error('wire_envelope')
+        if type(values['jsonrpc']) is not str or values['jsonrpc'] != '2.0':
+            _error('wire_envelope')
+        if kind is not JSONRPCNotification:
+            id_kind = type(values['id'])
+            if id_kind is not int and id_kind is not str:
+                _error('wire_envelope')
+        if kind is JSONRPCRequest or kind is JSONRPCNotification:
+            if type(values['method']) is not str:
+                _error('wire_envelope')
+            if values.get('params') is not None and type(values['params']) is not dict:
+                _error('wire_envelope')
+        elif kind is JSONRPCResponse and type(values['result']) is not dict:
+            _error('wire_envelope')
+        error_view = None
+        if kind is JSONRPCError:
+            error = values['error']
+            if type(error) is not ErrorData:
+                _error('wire_envelope')
+            error_values, error_extras = _model_storage(error, _ERROR_DATA_FIELDS, limits)
+            if type(error_values['code']) is not int or type(error_values['message']) is not str:
+                _error('wire_envelope')
+            error_view = _EnvelopeView(error_values, error_extras, _ERROR_DATA_FIELDS)
+        view = _EnvelopeView(values, extras, schema, error_view)
+        views = (view,) if error_view is None else (view, error_view)
+        # Traverse the eventual JSON graph before any envelope/extras dict copy.
+        _check_graph(view, limits, views=views)
+        error_dict = None if error_view is None else dict(error_view.items())
+        projected = {key: error_dict if error_view is not None and value is error_view else value
+                     for key, value in view.items()}
+        return encode_jsonrpc(projected, limits=limits)
+    except WireError:
+        raise
+    except Exception:
+        _error('wire_plain_data')
 
 
 def encode_jsonrpc(data: dict, *, limits: WireLimits = _DEFAULT_LIMITS) -> bytes:

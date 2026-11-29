@@ -86,9 +86,23 @@ sanitized, and overlapping/abandoned active iterators fail closed. Clean finish
 alone is idempotent. `encode_jsonrpc` accepts exact plain JSON dictionaries and
 returns bounded compact UTF-8 plus LF; it does not project arbitrary SDK objects.
 
-Remaining gates: bounded outgoing SDK-object projection; owned process/pipes,
-count-only bounded stderr and quiescent session teardown; typed client admission
-and dedicated-thread ownership. HTTP requires a separate public-hook proof gate
+`encode_session_message` now projects only exact public SDK `SessionMessage` /
+`JSONRPCMessage` and the four generic envelope classes; exact `ErrorData` is
+supported only at the error envelope's error field. It never reads metadata
+values or calls SDK dumps/serialization hooks. Physical session/model storage
+and keys are bounded and checked before field lookup/copy; actual root identity
+and required/reserved fields are checked before optional-None omission. A lazy
+internal graph preflight precedes shallow projection; nested payloads stay exact
+plain JSON. This deliberately depends on pinned Pydantic raw field/extra storage
+with public field-layout checks and fail-closed rejection on incompatible layout.
+It is not a general SDK/Pydantic/URI serializer.
+
+The SDK can serialize typed operation data **before** the transport receives a
+generic message. This helper does not bound that earlier operation: semantic
+admission before SDK invocation remains a separate client gate.
+
+Remaining gates: owned process/pipes, count-only bounded stderr and quiescent
+session teardown; typed client admission and dedicated-thread ownership. HTTP requires a separate public-hook proof gate
 for JSON/SSE/compression/redirect/reconnect bounds; no SDK fork is implied.
 The eventual MBPP server must budget its **complete normalized SDK result**
 within 64 KiB, reserving wrapper/representation overhead and trimming only
