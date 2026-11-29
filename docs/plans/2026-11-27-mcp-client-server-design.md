@@ -60,6 +60,45 @@ All transport/session context entry and exit occurs in **the same long-lived asy
 
 The main supervisor never calls `Future.result()` or blocking `Queue.get()` while native code is active. It checks completion queues on every bounded selector tick, continuing to drain pipes and check cancellation. Queue saturation returns a bounded explicit error; it cannot create another thread or unbounded backlog.
 
+### Inactive bounded stdio wire prerequisite (Task 5-A)
+
+The reviewed implementation in `mcp/wire.py` uses public SDK JSON-RPC envelope
+models and `SessionMessage`, not a replacement MCP method implementation. The
+future stdio adapter must use bounded application-owned pipes; wrapping the
+SDK's already-parsed stdio output cannot impose pre-parse limits.
+
+`WireLimits` accepts only exact positive integers that tighten these ceilings:
+8 KiB read chunks, 2 MiB complete JSON lines excluding LF, depth 40 (root zero),
+262,144 nodes including keys, 1,024 numeric digits, and receive-lifetime limits
+of 64 MiB including framing / 1,024 messages. CRLF is accepted with CR counted
+against the line cap. These are engineering wire limits, **not increases** to
+the 64 KiB semantic argument/result or 256 KiB aggregate discovery/manual caps.
+JSON objects, encoder strings and SDK copies allocate additional bounded memory;
+the frame cap is not an RSS guarantee.
+
+`JsonRpcLineDecoder` checks framing/UTF-8 and lexical budgets before JSON/SDK
+materialization. It rejects duplicate keys, nonfinite numbers, lone surrogates,
+blank lines and nonempty unterminated EOF. Presence-selected official envelope
+classes prevent the SDK union from treating an invalid request ID as a
+notification. Strict supported IDs are strings/integers, never bool/float/null;
+null error IDs are unsupported by the pinned SDK. Failures are sticky, messages
+sanitized, and overlapping/abandoned active iterators fail closed. Clean finish
+alone is idempotent. `encode_jsonrpc` accepts exact plain JSON dictionaries and
+returns bounded compact UTF-8 plus LF; it does not project arbitrary SDK objects.
+
+Remaining gates: bounded outgoing SDK-object projection; owned process/pipes,
+count-only bounded stderr and quiescent session teardown; typed client admission
+and dedicated-thread ownership. HTTP requires a separate public-hook proof gate
+for JSON/SSE/compression/redirect/reconnect bounds; no SDK fork is implied.
+The eventual MBPP server must budget its **complete normalized SDK result**
+within 64 KiB, reserving wrapper/representation overhead and trimming only
+explicitly marked report text. A 64 KiB pre-envelope outcome cannot be assumed
+to fit unchanged; larger wire framing does not resolve this acceptance gate.
+Killing an MCP server process group also does not prove its independently
+sessioned native test job stopped: cooperative cleanup and abrupt server loss
+need separate evidence, retained uncertainty and no replacement on unconfirmed
+cleanup. No full-descendant containment claim is made.
+
 Python cannot safely kill an arbitrary stuck thread. A bounded failed join means cleanup is unconfirmed: mark the runtime unusable, retain ownership and refuse replacement startup. Do not label a daemon-thread exit as confirmed cleanup. SDK shutdown behavior must be validated before activation; process-wide hard termination, if needed operationally, is not a thread-containment guarantee.
 
 ## 4. Startup and discovery
