@@ -653,8 +653,9 @@ per-process budgets, not aggregate host containment. One observed qualified
 passing call including cleanup took 0.365 seconds on the operator host, not a
 latency guarantee. Existing per-child close has its own two-second grace;
 filesystem/kernel stalls are not hard real-time bounded. Best-effort cleanup is
-not full descendant containment. Server serialization/configuration, report
-mapping, MCP transport hardening and application activation remain future work.
+not full descendant containment. Private configuration and service adaptation
+are described below; MCP transport hardening and application activation remain
+future work.
 
 Parent acceptance for this private slice: the required isolated native/legacy
 selection passed **469 tests in 26.43s, no skips**. Full suite: **2008 passed,
@@ -663,3 +664,27 @@ pass. The baseline regex, readiness subprocess-import and four user listing
 failures were not fixed; six source-module collection warnings and the existing
 Pydantic warning were reported. See the MCP execution plan for exact evidence
 and the two reviewed regression fixes; no MCP integration/benchmark claim.
+
+### Private public-test service prerequisite (Task 4)
+
+`mbpp.server_config.MBPPServerConfig` fixes public test sources, native settings
+and the same-host task deadline as detached startup data. Secure file helpers
+publish/load an exact bounded private configuration, not executable source.
+`mbpp.testing.PublicTestRunner` admits one synchronous candidate at a time and
+uses a fresh private native owner per call; it does not connect to MCP or start
+a server. The settings/configuration file stay outside candidate authority.
+
+Its immutable layered outcome keeps overall native status/supervision diagnostics
+separate from a normal or partial `MBPPTestReport`. Verified success requires
+an overall pass and a nonempty passing normal terminal. Finalization timeout or
+cancellation preserves validated terminal evidence without converting it to
+success or inventing unexecuted tests. Canonical compact UTF-8 result JSON is
+bounded to 65,536 bytes including metadata/escaping, with explicit text-only
+truncation; this is not an SDK envelope/framing bound. Setup/cleanup/busy/input
+errors and control flow remain explicit, not false candidate-test failures.
+
+Parent isolated service selection: **549 passed in 10.88s**. Subsequent full
+suite: **2230 passed, the same 6 documented baseline failures, 1 skipped,
+7 warnings in 71.87s**—not a full-suite pass. No application MCP activation or
+benchmark result is claimed. See the MCP design/plan for exact contracts,
+review evidence and the still-closed external-transport hardening gate.

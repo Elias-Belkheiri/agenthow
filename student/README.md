@@ -12,7 +12,9 @@ MCP, Linux, benchmark/provider integration remain deferred. See the
 
 A **private fixed-test native mode** now supplies an MBPP prerequisite: fresh
 confined source/test execution with fail-fast progress and explicit lifecycle
-ownership. It is not a public sandbox command or a working MBPP evaluator/MCP
+ownership. A private fixed-test configuration and synchronous service adapter
+now supply bounded, layered results without connecting to an MCP server.
+It is not a public sandbox command or a working MBPP evaluator/MCP
 integration. See the [private-mode contract](../docs/specs/0004-macos-python-sandbox.md#private-fixed-test-native-slice-task-3-b)
 and [current execution evidence](../docs/plans/2026-11-27-mcp-client-server.md).
 

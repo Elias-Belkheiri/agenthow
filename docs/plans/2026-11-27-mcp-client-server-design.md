@@ -1,6 +1,6 @@
 # MCP client, server and sandbox bridge design
 
-**Status:** Architecture approved. Task 0 installed and characterized `mcp==1.30.0` after rejecting the original candidate on security-advisory grounds; Task 1 pure contracts are implemented. Runtime integration/protocol activation remain future work and are blocked on transport hardening review. See the execution plan for evidence.
+**Status:** Architecture approved. SDK installation/characterization, pure contracts, private native test mode, fixed startup configuration and the synchronous public-test service are implemented. The actual MCP transport/client/server and action-worker tool integration remain future work, blocked on transport hardening review. This is not an end-to-end MBPP evaluator. See the execution plan for verified scope and known baseline failures.
 
 **Target:** The operator's current qualified native macOS machine, Python 3.10. Unsupported platforms refuse execution. This does not add Linux support.
 
@@ -109,14 +109,15 @@ Server-side native test execution must also not block the MCP server's SDK loop.
 
 Input is one required string `candidate_code`; no model-controlled task IDs, paths, imports, official tests, executable command or server selection. Server owns the fixed tests and launch policy.
 
-Output fields:
+The implemented Task 4 service returns a **layered immutable `MBPPTestOutcome`**, rather than flattening supervisory failure into test bookkeeping:
 
-- `status`: `passed`, `failed`, `error`, `timeout`, `unverified`, or `infrastructure_error`.
-- `total`, `passed`, `failed`, `errored`, `not_run`: nonnegative counters with a documented sum invariant. An assertion failure counts as failed; an exception while evaluating an assertion counts as errored. Candidate/import load errors occur before tests and leave all tests not run. A timed-out test is not reported as completed/passed; record its index separately.
-- `failure_details`: bounded diagnostics, at most one failed/error test for fail-fast execution.
-- `stdout`, `stderr`, `truncated`, optional `test_index` and bounded machine-readable error code.
+- `task_id`, overall native `status`, computed read-only `verified`, and `terminal_received` (a real normal terminal report, not control flow).
+- Nested `report: MBPPTestReport` carries `status`, `total`, `passed`, `failed`, `errored`, `not_run`, `test_index`, `error_code`, bounded `failure_details`, `stdout`, `stderr` and `truncated`. Assertion failure counts as failed; an exception during a test counts as errored. Candidate/import/test-source load failures precede progress and leave every test not run.
+- Optional `supervision_error_code` / `supervision_error` describe overall timeout, cancellation, memory/output limit, protocol failure or crash separately. They are absent on ordinary terminal outcomes. Setup/cleanup/busy/invalid-input errors remain explicit service exceptions; native control flow propagates, not ordinary test-result data.
 
-For a timeout, keep completed counters and explicitly identify an interrupted test as part of not-run/not-completed accounting; do not imply it was never started. Empty test sets yield `unverified`, never a verified pass. Control-flow exceptions from candidate/tests propagate according to the native contract; test cancellation is not a passing test or permission to continue.
+With no normal terminal, the nested partial report records only validated passes and an actually observed active index; interrupted tests remain not completed. With a validated terminal followed by timeout/cancellation during finalization, preserve its actual pass/fail/error counts and diagnostic, while the outer failure keeps `verified=false`. A completed failed assertion must never be relabeled not-run. Empty tests yield `unverified`, never a verified pass. Overall and report status must both be passing, with a nonempty terminal, for `verified=true`.
+
+`PublicTestRunner(config).run(candidate_code, *, cancelled=None)` binds fixed configuration/deadline, admits one synchronous call at a time and creates one fresh native owner per valid call. Complete canonical compact UTF-8 outcome JSON is capped at **65,536 bytes including metadata and escaping**. Only diagnostic/stdout/stderr text may be shortened, in that retention priority, with explicit truncation and valid code-point boundaries; identity/status/counters/index are unchanged. This cap is **before** future SDK envelope/framing or text/structured-content duplication, which require separate budgeting. No MCP server/client starts from this service.
 
 Pin bookkeeping/compile/test machinery in a fixed staged worker operation, not model-visible `exec`/`compile` helpers. Execute candidate/import/tests only after confinement, with assertions enabled. Candidate `print('passed')`, a call to `final_answer`, redefining a harness-like global, or a swallowed exception must not become a test result. Do not claim adversarial CPython-proof testing; the documented trusted-local limitations remain.
 
