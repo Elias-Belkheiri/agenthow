@@ -101,9 +101,45 @@ The SDK can serialize typed operation data **before** the transport receives a
 generic message. This helper does not bound that earlier operation: semantic
 admission before SDK invocation remains a separate client gate.
 
-Remaining gates: owned process/pipes, count-only bounded stderr and quiescent
-session teardown; typed client admission and dedicated-thread ownership. HTTP requires a separate public-hook proof gate
-for JSON/SSE/compression/redirect/reconnect bounds; no SDK fork is implied.
+### Inactive owned stdio adapter (Task 5-B2)
+
+The reviewed `mcp/transports.py` is Darwin/asyncio-only and starts one explicit
+argv/cwd/environment subprocess with application-owned POSIX pipe descriptors.
+Only the parent pipe ends are nonblocking; public asyncio FD readiness APIs keep
+reads bounded rather than relying on hidden StreamReader buffers. The SDK receives
+rendezvous memory streams containing official `SessionMessage` objects. The
+existing strict wire decoder and outbound SDK-message projection remain the only
+framing/projection paths; this adapter does not implement MCP methods or a client.
+
+Stderr is continuously drained in bounded chunks, counted only, and fails closed
+past 65,536 bytes. Fatal protocol/pipe/process/stderr errors close SDK receive
+admission synchronously, before asynchronous quiescence can run. Quiescence
+cancels and joins delivery/read/write pumps before SDK session exit; teardown
+then performs bounded discard drains, EOF/TERM/KILL/reap and descriptor/task
+cleanup. The original task deadline stops admission and cannot yield success;
+a separate fixed shutdown grace is cleanup only. No retry or reconnection exists.
+
+`PendingStdioOwners` retains unresolved startup, process, task and descriptor
+ownership and refuses replacement through that same trusted registry. A late
+spawn failure closes child pipe descriptors and retries final release. The future
+runtime must retain one registry and keep its event loop alive while owners remain
+pending; independent trusted callers can deliberately create independent
+registries. A cleanup grace is not a hard wall-time guarantee, and direct-child
+reaping/process-group signals do not prove arbitrary descendants or an
+independently sessioned native test job stopped.
+
+Independent specification and security/quality reviews approved this inactive
+adapter and both lifecycle regressions. Parent isolated selection:
+`tests/mcp/test_wire.py tests/mcp/test_transports.py tests/mcp/test_contracts.py
+tests/mcp/test_sdk_compatibility.py`: **443 passed in 10.22s**. This is not a
+full-suite pass or application integration result.
+
+Remaining gates: semantic admission before SDK operations (which may serialize
+before transport), transport-independent typed client, dedicated-thread
+ownership, broker/action-worker integration, MBPP server/job loss handling and
+complete normalized SDK result budgeting. HTTP requires a separate public-hook
+proof gate for JSON/SSE/compression/redirect/reconnect bounds; no SDK fork is
+implied.
 The eventual MBPP server must budget its **complete normalized SDK result**
 within 64 KiB, reserving wrapper/representation overhead and trimming only
 explicitly marked report text. A 64 KiB pre-envelope outcome cannot be assumed
