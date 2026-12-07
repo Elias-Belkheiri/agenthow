@@ -66,9 +66,12 @@ else:
         if 'id' not in request:
             continue
         if method == 'initialize':
-            result = {'protocolVersion': '2025-11-25', 'capabilities': {'tools': {}, 'logging': {}},
+            capabilities = {'logging': {}} if MODE == 'no-tools' else {'tools': {}, 'logging': {}}
+            result = {'protocolVersion': '2025-11-25', 'capabilities': capabilities,
                       'serverInfo': {'name': 'bounded-trusted-fixture', 'version': '1'}}
         elif method == 'tools/list':
+            if MODE == 'changed':
+                emit({'jsonrpc': '2.0', 'method': 'notifications/tools/list_changed'})
             if MODE == 'late':
                 emit({'jsonrpc': '2.0', 'method': 'notifications/message',
                       'params': {'level': 'info', 'data': 'late-ready'}})
@@ -76,11 +79,25 @@ else:
                 # barrier, never based on a sleep / server-side work marker.
                 for ignored in lines():
                     pass
-            result = {'tools': [{'name': 'describe', 'inputSchema': {'type': 'object'}}]}
+            if MODE == 'paginate' and request.get('params', {}).get('cursor') == 'page2':
+                result = {'tools': [{'name': 'second', 'inputSchema': {'type': 'object'}}]}
+            elif MODE == 'paginate':
+                result = {'tools': [{'name': 'describe', 'inputSchema': {'type': 'object'}}],
+                          'nextCursor': 'page2'}
+            elif MODE == 'schema-large':
+                result = {'tools': [{'name': 'describe', 'inputSchema': {
+                    'type': 'object', 'description': 'x' * 300000}}]}
+            else:
+                result = {'tools': [{'name': 'describe', 'inputSchema': {'type': 'object'}}]}
         elif method == 'tools/call':
-            result = {'content': [], 'structuredContent': {
-                'argv': sys.argv, 'cwd': os.getcwd(), 'env': dict(os.environ),
-                'pid': os.getpid(), 'sid': os.getsid(0)}}
+            if MODE == 'tool-error':
+                result = {'content': [{'type': 'text', 'text': 'tool failed'}], 'isError': True}
+            elif MODE == 'large-result':
+                result = {'content': [{'type': 'text', 'text': 'x' * 65536}]}
+            else:
+                result = {'content': [], 'structuredContent': {
+                    'argv': sys.argv, 'cwd': os.getcwd(), 'env': dict(os.environ),
+                    'pid': os.getpid(), 'sid': os.getsid(0)}}
         else:
             result = {'text': 'é雪', 'ready': True}
         emit({'jsonrpc': '2.0', 'id': request['id'], 'result': result},
