@@ -220,6 +220,39 @@ def test_native_read_search_write_edit_and_mode(tmp_path):
 
 
 @native
+@pytest.mark.parametrize('pattern', ['*', '**/*'])
+def test_native_listing_skips_protected_metadata_without_losing_readable_files(tmp_path, pattern):
+    (tmp_path / '.env').write_text('fixture-secret')
+    (tmp_path / '.ssh').mkdir()
+    (tmp_path / '.ssh' / 'key').write_text('fixture-secret')
+    (tmp_path / 'README.md').write_text('public')
+    (tmp_path / 'src').mkdir()
+    (tmp_path / 'src' / 'main.py').write_text('public')
+    with WorkspaceToolDispatcher(ToolContext(tmp_path)) as d:
+        result = d.call('list_files', {'directory': '.', 'pattern': pattern})
+        assert result['ok'], result
+        assert result['truncated']
+        assert 'README.md' in result['content']
+        assert '.env' not in result['content'] and '.ssh' not in result['content']
+        if pattern == '**/*':
+            assert 'main.py' in result['content']
+        for target in ('.env', '.ssh/key'):
+            assert not d.call('read_file', {'filepath': target, 'start_line': 1, 'end_line': 1})['ok']
+        assert not d.call('search_code', {'pattern': 'fixture-secret', 'file_pattern': '.env'})['ok']
+
+
+@native
+def test_native_listing_keeps_public_env_template(tmp_path):
+    (tmp_path / '.env.example').write_text('PLACEHOLDER=replace-me')
+    (tmp_path / '.env').write_text('fixture-secret')
+    with WorkspaceToolDispatcher(ToolContext(tmp_path)) as dispatcher:
+        result = dispatcher.call('list_files', {'directory': '.', 'pattern': '*'})
+        assert result['ok'] and result['truncated']
+        assert '.env.example' in result['content']
+        assert str(tmp_path / '.env') not in result['content'].splitlines()
+
+
+@native
 @pytest.mark.parametrize('text,old', [('abc', 'missing'), ('aaaa', 'aa'), ('xx xx', 'xx')])
 def test_native_edit_exact_unique(tmp_path, text, old):
     (tmp_path / 'file').write_text(text)

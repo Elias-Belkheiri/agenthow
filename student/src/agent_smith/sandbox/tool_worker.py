@@ -141,6 +141,8 @@ class ConfinedToolContext(ToolContext):
     independent security boundary. Seatbelt enforces actual file operations.
     """
 
+    confined = True
+
     def __post_init__(self) -> None:
         cwd = Path.cwd()
         if type(self.workspace_root) is not type(cwd) or self.workspace_root != cwd or not cwd.is_dir():

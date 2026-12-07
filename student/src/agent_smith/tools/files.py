@@ -53,10 +53,22 @@ def list_files(directory: str, pattern: str, context: ToolContext) -> ToolResult
         output = []
         size = 0
         truncated = False
-        for candidate in matching_files(path, pattern):
+        for candidate in matching_files(path, pattern, confined=getattr(context, 'confined', False)):
             if candidate is None:
                 truncated = True
                 break
+            # The native worker must not advertise protected credentials even
+            # when directory metadata is visible under Seatbelt.
+            if getattr(context, 'confined', False):
+                parts = candidate.relative_to(path).parts
+                if any(part in ('.ssh', '.aws', '.azure', '.kube', '.netrc', '.env')
+                       or (part.startswith('.env.') and part not in
+                           ('.env.example', '.env.sample')) for part in parts):
+                    truncated = True
+                    continue
+                if len(parts) >= 2 and parts[:2] == ('.config', 'gcloud'):
+                    truncated = True
+                    continue
             # The walk does not follow symlinks; still check containment explicitly.
             resolved = context.resolve(candidate)
             entry = str(resolved)

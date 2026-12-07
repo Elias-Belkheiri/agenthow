@@ -82,6 +82,45 @@ def test_list_files_reports_scan_limit_even_without_matches(tmp_path, monkeypatc
     assert result.truncated and result.content == ''
 
 
+def test_nonrecursive_listing_does_not_walk_dependency_directories(tmp_path, monkeypatch):
+    import os
+
+    (tmp_path / 'README.md').write_text('')
+    nested = tmp_path / '.venv'
+    nested.mkdir()
+    original = os.scandir
+
+    def scan(path):
+        if str(path) == str(nested):
+            raise AssertionError('nonrecursive listing must not scan dependencies')
+        return original(path)
+
+    monkeypatch.setattr(os, 'scandir', scan)
+    result = list_files('.', '*', ToolContext(tmp_path))
+    assert result.error is None and not result.truncated
+    assert result.content == str(tmp_path / 'README.md')
+
+
+def test_listing_keeps_readable_files_after_permission_denied_subdirectory(tmp_path, monkeypatch):
+    import os
+
+    (tmp_path / 'a-denied').mkdir()
+    (tmp_path / 'z-readable').mkdir()
+    readable = tmp_path / 'z-readable' / 'file.txt'
+    readable.write_text('')
+    original = os.scandir
+
+    def scan(path):
+        if str(path) == str(tmp_path / 'a-denied'):
+            raise PermissionError('denied')
+        return original(path)
+
+    monkeypatch.setattr(os, 'scandir', scan)
+    result = list_files('.', '**/*', ToolContext(tmp_path))
+    assert result.error is None and result.truncated
+    assert result.content == str(readable)
+
+
 def test_list_files_denies_escapes_and_invalid_directory(tmp_path):
     outside = tmp_path.parent / (tmp_path.name + '-outside')
     outside.mkdir()

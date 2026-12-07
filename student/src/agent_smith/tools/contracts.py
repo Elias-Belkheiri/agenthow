@@ -97,25 +97,41 @@ def _glob_match(parts: tuple[str, ...], glob: tuple[str, ...]) -> bool:
     return previous[0]
 
 
-def matching_files(directory: Path, pattern: str) -> Iterator[Path | None]:
+def matching_files(directory: Path, pattern: str, *, confined: bool = False) -> Iterator[Path | None]:
     """Walk sorted names without following symlinks; None signals a scan cap."""
     validate_pattern(pattern)
     glob = tuple(Path(pattern).parts)
     scanned = 0
+    incomplete = False
+    def protected(name: str) -> bool:
+        return (name in ('.ssh', '.aws', '.azure', '.kube', '.netrc', '.env')
+                or (name.startswith('.env.') and name not in ('.env.example', '.env.sample')))
     def on_error(error: OSError) -> None:
-        raise ToolError('io_error', 'cannot traverse workspace') from error
+        nonlocal incomplete
+        incomplete = True
 
     for base, dirs, files in os.walk(directory, followlinks=False, onerror=on_error):
-        dirs[:] = sorted(d for d in dirs if not (Path(base) / d).is_symlink())
+        depth = len(Path(base).relative_to(directory).parts)
+        if confined and any(protected(d) for d in dirs):
+            incomplete = True
+        dirs[:] = sorted(d for d in dirs if not (confined and protected(d))
+                         and not (Path(base) / d).is_symlink())
         scanned += len(dirs)
         if scanned > MAX_SCANNED_FILES:
             yield None
             return
+        if '**' not in glob and depth >= len(glob) - 1:
+            dirs[:] = []
         for name in sorted(files):
             scanned += 1
             if scanned > MAX_SCANNED_FILES:
                 yield None
                 return
+            if confined and protected(name):
+                incomplete = True
+                continue
             candidate = Path(base) / name
             if not candidate.is_symlink() and _glob_match(candidate.relative_to(directory).parts, glob):
                 yield candidate
+    if incomplete:
+        yield None

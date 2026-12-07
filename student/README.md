@@ -106,7 +106,10 @@ supported with `--provider gemini`, an available Gemini model, and `GEMINI_API_K
 Keys are never printed. `.env` is not shell-executed. Don't share or commit credentials.
 
 The sandboxed tools are `read_file`, `list_files`, `search_code`, `write_file`,
-`edit_file`, and `run_shell`. Writes create/replace files; edits require exactly
+`edit_file`, and `run_shell`. Nonrecursive listing does not descend into dependencies;
+listing returns readable matches with `truncated=true` if protected or unreadable
+entries were skipped. Read-only mode retains its separate, unfiltered listing.
+Writes create/replace files; edits require exactly
 one occurrence of nonempty `old_text` (overlapping matches count) or fail with
 `edit_conflict`. Structured writes/edits need **no approval** and are direct,
 potentially destructive changes: **no rollback, even when a conversation turn fails**.
@@ -233,9 +236,10 @@ Standard full suite, from `student/`:
 python -m pytest
 ```
 
-The legacy MBPP sandbox's `test_re_module` has a known baseline double-escaped
-regex failure, unchanged here. Dataless `.venv` dependency imports have also blocked
-full runs; do not confuse focused passes with full-suite validation.
+The legacy MBPP sandbox's double-escaped regex test fixture has been corrected.
+Dataless `.venv` dependency imports can still block full runs; do not confuse
+focused passes with full-suite validation. The latest full suite completed with
+**2547 passed, 1 skipped, 7 warnings** on this host.
 
 Isolated focused sandbox/tool/CLI/mock-model integration checks (not a full suite):
 
