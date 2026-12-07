@@ -12,7 +12,7 @@ def test_readiness_module_does_not_import_sdk():
     project = Path(__file__).resolve().parents[1]
     result = subprocess.run([
         sys.executable, '-c',
-        'import sys; import agent_smith.providers.readiness; '
+        'import sys; sys.path.insert(0, "src"); import agent_smith.providers.readiness; '
         'assert "litellm" not in sys.modules; assert "openai" not in sys.modules',
     ], cwd=project, capture_output=True, text=True, timeout=5)
     assert result.returncode == 0, result.stderr

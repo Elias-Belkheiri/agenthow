@@ -91,7 +91,7 @@ def test_itertools(executor):
 
 def test_re_module(executor):
     result = executor.execute(
-        "import re\nprint(re.findall(r'\\\\d+', 'abc123def456'))",
+        "import re\nprint(re.findall(r'\\d+', 'abc123def456'))",
         timeout_seconds=TIMEOUT,
     )
     assert '123' in result.observation
