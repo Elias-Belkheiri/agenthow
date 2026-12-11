@@ -350,8 +350,9 @@ def test_cli_run_refuses_missing_api_keys(
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
 ) -> None:
-    for var in ("SWE_AGENT_API_KEYS", "OPENAI_API_KEY", "OPENROUTER_API_KEY"):
+    for var in ("SWE_AGENT_API_KEYS", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "GROQ_API_KEY"):
         monkeypatch.delenv(var, raising=False)
+    monkeypatch.setattr(cli, "_load_dotenv", lambda: None)
 
     exit_code = cli.main(
         [
@@ -757,3 +758,16 @@ def test_cli_handles_container_spawn_error_and_invalid_run_id_cleanly(
     )
     assert exit_code == 1
     assert "docker daemon unreachable" in capsys.readouterr().err
+
+
+def test_cli_loads_dotenv_groq_key(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    for var in ("SWE_AGENT_API_KEYS", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "GROQ_API_KEY"):
+        monkeypatch.delenv(var, raising=False)
+    (tmp_path / ".env").write_text('GROQ_API_KEY="gsk_test_dotenv"\n', encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    cli._load_dotenv()
+    assert cli._resolve_api_keys() == ["gsk_test_dotenv"]

@@ -30,6 +30,28 @@ _DEFAULT_MAX_STEPS = 30
 _DEFAULT_MAX_CONTEXT_TOKENS = 64_000
 
 
+def _load_dotenv() -> None:
+    """Load key=value pairs from .env in CWD or parent directory without overriding env."""
+    cwd = Path.cwd()
+    for candidate in (cwd / ".env", cwd.parent / ".env"):
+        if not candidate.is_file():
+            continue
+        for raw_line in candidate.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, _, val = line.partition("=")
+            key = key.strip()
+            if key.startswith("export "):
+                key = key[7:].strip()
+            val = val.strip()
+            if len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'"):
+                val = val[1:-1]
+            if key:
+                os.environ.setdefault(key, val)
+        break
+
+
 def _resolve_api_keys() -> list[str]:
     """Read API keys from SWE_AGENT_API_KEYS or fallback provider env vars."""
     raw = os.environ.get("SWE_AGENT_API_KEYS", "").strip()
@@ -37,7 +59,7 @@ def _resolve_api_keys() -> list[str]:
         keys = [k.strip() for k in raw.split(",") if k.strip()]
         if keys:
             return keys
-    for env_var in ("OPENAI_API_KEY", "OPENROUTER_API_KEY"):
+    for env_var in ("OPENAI_API_KEY", "OPENROUTER_API_KEY", "GROQ_API_KEY"):
         val = os.environ.get(env_var, "").strip()
         if val:
             return [val]
@@ -104,10 +126,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
+    _load_dotenv()
     api_keys = _resolve_api_keys()
     if not api_keys:
         print(
-            "Error: No API key found. Set SWE_AGENT_API_KEYS, OPENAI_API_KEY, or OPENROUTER_API_KEY.",
+            "Error: No API key found. Set SWE_AGENT_API_KEYS, OPENAI_API_KEY, OPENROUTER_API_KEY, or GROQ_API_KEY.",
             file=sys.stderr,
         )
         return 1
