@@ -215,7 +215,7 @@ class ContainerToolExecutor:
                                 "type": "integer",
                                 "description": (
                                     "1-based ending line number inclusive "
-                                    f"(default {self._budget.max_read_lines})."
+                                    f"(default: start_line + {self._budget.max_read_lines - 1})."
                                 ),
                             },
                         },
@@ -389,10 +389,16 @@ class ContainerToolExecutor:
             return self._error(tool_call_id, "read_file", "Missing or invalid 'path' (non-empty string required).")
 
         start_line = args.get("start_line", 1)
-        end_line = args.get("end_line", self._budget.max_read_lines)
-        if not _is_int(start_line) or not _is_int(end_line):
+        if not _is_int(start_line):
             return self._error(tool_call_id, "read_file", "'start_line' and 'end_line' must be integers.")
-        if start_line < 1 or end_line < start_line:
+        if start_line < 1:
+            return self._error(tool_call_id, "read_file", f"Invalid line range: start_line={start_line}.")
+
+        raw_end = args.get("end_line")
+        end_line = start_line + self._budget.max_read_lines - 1 if raw_end is None else raw_end
+        if not _is_int(end_line):
+            return self._error(tool_call_id, "read_file", "'start_line' and 'end_line' must be integers.")
+        if end_line < start_line:
             return self._error(
                 tool_call_id,
                 "read_file",
@@ -461,7 +467,7 @@ class ContainerToolExecutor:
             "if command -v timeout >/dev/null 2>&1; then "
             f"timeout -k 5 {timeout_sec} bash -c {shlex.quote(command)}; "
             "else "
-            f"{command}; "
+            f"bash -c {shlex.quote(command)}; "
             "fi"
         )
         res = self._session.exec(
@@ -482,8 +488,9 @@ class ContainerToolExecutor:
             head_ratio=0.25,
         )
 
+        timed_out = res.timed_out or res.exit_code == 124
         status_line = f"Exit code: {res.exit_code}"
-        if res.timed_out:
+        if timed_out:
             status_line = f"[Command timed out after {timeout_sec}s (timed_out=True)]\n{status_line}"
         output = f"{status_line}\n{truncated}" if truncated else status_line
 
@@ -491,7 +498,7 @@ class ContainerToolExecutor:
             tool_call_id=tool_call_id,
             name="bash",
             content=output,
-            is_error=res.timed_out,
+            is_error=timed_out,
         )
 
     def _finish(self, tool_call_id: str, args: dict[str, Any]) -> ToolResult:

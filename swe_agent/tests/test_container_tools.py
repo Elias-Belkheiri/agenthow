@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import subprocess
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -160,6 +160,24 @@ def test_read_file_errors_on_missing_file_or_invalid_range(tmp_path: Path) -> No
     assert bad_end.is_error is True
 
 
+def test_read_file_pagination_with_omitted_or_none_end_line(tmp_path: Path) -> None:
+    lines = [f"line-{i}" for i in range(1, 301)]
+    (tmp_path / "long.py").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    session = FakeContainerSession(tmp_path)
+    executor = ContainerToolExecutor(session, budget=BudgetConfig(max_read_lines=10))
+
+    res_omitted = executor.execute("tc-1", "read_file", {"path": "long.py", "start_line": 251})
+    assert res_omitted.is_error is False
+    assert "[File: long.py — showing lines 251-260 of 300 total" in res_omitted.content
+    assert "251: line-251" in res_omitted.content
+    assert "260: line-260" in res_omitted.content
+
+    res_none = executor.execute("tc-2", "read_file", {"path": "long.py", "start_line": 251, "end_line": None})
+    assert res_none.is_error is False
+    assert "[File: long.py — showing lines 251-260 of 300 total" in res_none.content
+
+
 def test_edit_file_handles_special_chars_and_requires_unique_match(tmp_path: Path) -> None:
     target = tmp_path / "script.sh"
     original = "echo 'hello'\necho \"$HOME\" `uname`\n"
@@ -293,7 +311,15 @@ def test_bash_wraps_conda_timeout_env_truncates_and_reports_timeout(tmp_path: Pa
     # Timed out -> clearly reported
     session.canned_results.append(ExecResult(exit_code=-1, stdout="partial", stderr="", timed_out=True))
     res_to = executor.execute("tc-2", "bash", {"command": "sleep 100", "timeout_sec": 5})
+    assert res_to.is_error is True
     assert "timed out" in res_to.content.lower() or "timed_out=True" in res_to.content
+
+    # Inner GNU timeout exit code 124 -> also reported as timed out
+    session.canned_results.append(ExecResult(exit_code=124, stdout="", stderr="", timed_out=False))
+    res_124 = executor.execute("tc-3", "bash", {"command": "sleep 100", "timeout_sec": 5})
+    assert res_124.is_error is True
+    assert "timed_out=True" in res_124.content
+    assert "else bash -c" in session.calls[-1].cmd[2]
 
 
 def test_finish_returns_finished_without_calling_session_exec(tmp_path: Path) -> None:
