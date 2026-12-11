@@ -195,6 +195,8 @@ class DockerRuntime:
         platform: str | None = None,
     ) -> Iterator[DockerSession]:
         """Spawn a managed container and guarantee its removal on exit."""
+        if platform is None and "x86_64" in image:
+            platform = "linux/amd64"
         self.ensure_image(image, platform=platform)
 
         run_cmd = [

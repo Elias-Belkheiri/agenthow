@@ -91,6 +91,7 @@ class TaskController:
         clock: Callable[[], float] = time.monotonic,
         cancelled: Callable[[], bool] = lambda: False,
         tool_factory: Callable[[ContainerSession, BudgetConfig], ToolExecutor] | None = None,
+        on_step: Callable[[TaskSpec, StepRecord], None] | None = None,
     ) -> None:
         self._llm = llm
         self._runtime = runtime
@@ -98,6 +99,7 @@ class TaskController:
         self._clock = clock
         self._cancelled = cancelled
         self._tool_factory = tool_factory or ContainerToolExecutor
+        self._on_step = on_step
 
     def solve(
         self,
@@ -225,6 +227,8 @@ class TaskController:
                 compacted_messages=compacted_count,
             )
             _write_step(trace_file, record)
+            if self._on_step is not None:
+                self._on_step(task, record)
 
             if container_lost:
                 break

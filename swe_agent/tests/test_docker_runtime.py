@@ -113,6 +113,36 @@ def test_session_spawns_with_labels_workdir_and_always_removes_on_exception() ->
     assert rm_cmds == [["docker", "rm", "-f", "cid-12345"]]
 
 
+def test_session_auto_selects_linux_amd64_for_x86_64_images() -> None:
+    runtime = DockerRuntime()
+    calls: list[list[str]] = []
+
+    def fake_run(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(cmd)
+        if cmd[:3] == ["docker", "image", "inspect"]:
+            return _completed(cmd, returncode=1)
+        if cmd[:2] == ["docker", "pull"]:
+            return _completed(cmd, returncode=0)
+        if cmd[:2] == ["docker", "run"]:
+            return _completed(cmd, returncode=0, stdout="cid-amd64\n")
+        if cmd[:3] == ["docker", "rm", "-f"]:
+            return _completed(cmd, returncode=0)
+        raise AssertionError(f"Unexpected command: {cmd}")
+
+    with patch("swe_agent.runtime.docker_runtime.subprocess.run", side_effect=fake_run):
+        with runtime.session(
+            "swebench/sweb.eval.x86_64.sympy_1776_sympy-14711:latest",
+            run_id="run-1",
+            task_id="sympy__sympy-14711",
+        ):
+            pass
+
+    pull_cmd = next(c for c in calls if c[:2] == ["docker", "pull"])
+    run_cmd = next(c for c in calls if c[:2] == ["docker", "run"])
+    assert "--platform" in pull_cmd and pull_cmd[pull_cmd.index("--platform") + 1] == "linux/amd64"
+    assert "--platform" in run_cmd and run_cmd[run_cmd.index("--platform") + 1] == "linux/amd64"
+
+
 def test_exec_passes_stdin_workdir_env_and_returns_exec_result() -> None:
     session = DockerSession("cid-abc")
     with patch("swe_agent.runtime.docker_runtime.subprocess.run") as mock_run:
