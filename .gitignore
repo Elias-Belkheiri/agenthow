@@ -37,3 +37,4 @@ node_modules/
 *.swo
 *~
 *.log
+swe_agent/runs/
