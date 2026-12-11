@@ -187,7 +187,13 @@ class OpenAICompatClient:
             err_msg = self._extract_error_message(response)
 
             if status in (401, 403):
+                sanitized_err = self._sanitize(f"HTTP {status}: {err_msg}")
+                debug_log.emit("ERROR", sanitized_err)
                 self._key_pool.mark_dead(key)
+                try:
+                    self._key_pool.acquire(self._clock())
+                except FatalProviderError as exc:
+                    raise FatalProviderError(f"{exc} ({sanitized_err})") from exc
                 retries += 1
                 continue
 
