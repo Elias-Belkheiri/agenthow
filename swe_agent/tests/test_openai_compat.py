@@ -467,3 +467,70 @@ def test_429_exhausting_max_retries_raises_rate_limit_error_without_leaking_key(
 
     assert secret not in str(exc_info.value)
     assert clock.sleeps == [2.0]
+
+
+@pytest.mark.parametrize(
+    "bad_payload",
+    [
+        [],
+        {"choices": "not-a-list"},
+        {"choices": ["not-a-dict"]},
+        {"choices": [{"message": "not-a-dict"}]},
+        {"choices": [{"message": {"content": "ok", "tool_calls": ["bad"]}}]},
+        {
+            "choices": [{"message": {"content": "ok"}}],
+            "usage": {"prompt_tokens": "not-an-int"},
+        },
+        {
+            "choices": [{"message": {"content": "ok"}}],
+            "usage": {"prompt_tokens": 1, "completion_tokens_details": "bad"},
+        },
+    ],
+)
+def test_malformed_200_json_raises_provider_unavailable(bad_payload: Any) -> None:
+    clock = FakeClock()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=bad_payload)
+
+    client = OpenAICompatClient(
+        base_url="https://api.example.com/v1",
+        model="gpt-test",
+        api_keys=["sk-key-1"],
+        transport=httpx.MockTransport(handler),
+        sleep=clock.sleep,
+        clock=clock.clock,
+    )
+    try:
+        with pytest.raises(ProviderUnavailableError):
+            client.complete([{"role": "user", "content": "hello"}])
+    finally:
+        client.close()
+
+
+def test_sanitize_redacts_longer_keys_before_shorter_prefixes() -> None:
+    clock = FakeClock()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            400,
+            json={"error": {"message": "bad token sk-abcdef"}},
+        )
+
+    client = OpenAICompatClient(
+        base_url="https://api.example.com/v1",
+        model="gpt-test",
+        api_keys=["sk-abc", "sk-abcdef"],
+        transport=httpx.MockTransport(handler),
+        sleep=clock.sleep,
+        clock=clock.clock,
+    )
+    try:
+        with pytest.raises(FatalProviderError) as exc_info:
+            client.complete([{"role": "user", "content": "hello"}])
+    finally:
+        client.close()
+
+    msg = str(exc_info.value)
+    assert "sk-abc" not in msg
+    assert "def" not in msg

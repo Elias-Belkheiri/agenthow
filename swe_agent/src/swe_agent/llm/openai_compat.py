@@ -190,7 +190,7 @@ class OpenAICompatClient:
                 retries += 1
                 continue
 
-            if status == 400 or (400 < status < 500):
+            if 400 <= status < 500:
                 lower = err_msg.lower()
                 if any(marker in lower for marker in _CONTEXT_LIMIT_MARKERS):
                     raise ContextLengthExceededError(self._sanitize(err_msg))
@@ -264,23 +264,53 @@ class OpenAICompatClient:
                 self._sanitize(f"Invalid JSON in provider response: {exc}")
             ) from exc
 
-        choices = data.get("choices") or []
-        if not choices:
+        if not isinstance(data, dict):
+            raise ProviderUnavailableError(
+                "Malformed provider response: expected JSON object"
+            )
+
+        choices = data.get("choices")
+        if not isinstance(choices, list) or not choices:
             raise ProviderUnavailableError("Provider response missing choices")
 
         choice = choices[0]
-        message = choice.get("message") or {}
+        if not isinstance(choice, dict):
+            raise ProviderUnavailableError(
+                "Malformed provider response: choice is not an object"
+            )
+
+        message = choice.get("message")
+        if not isinstance(message, dict):
+            raise ProviderUnavailableError(
+                "Malformed provider response: message is not an object"
+            )
+
         raw_content = message.get("content")
         content = "" if raw_content is None else str(raw_content)
 
+        raw_tool_calls = message.get("tool_calls")
+        if raw_tool_calls is not None and not isinstance(raw_tool_calls, list):
+            raise ProviderUnavailableError(
+                "Malformed provider response: tool_calls is not a list"
+            )
+
         tool_calls: list[ToolCall] = []
-        for tc in message.get("tool_calls") or []:
-            fn = tc.get("function") or {}
+        for tc in raw_tool_calls or []:
+            if not isinstance(tc, dict):
+                raise ProviderUnavailableError(
+                    "Malformed provider response: tool_call entry is not an object"
+                )
+            fn = tc.get("function")
+            if fn is not None and not isinstance(fn, dict):
+                raise ProviderUnavailableError(
+                    "Malformed provider response: tool_call function is not an object"
+                )
+            fn_dict = fn or {}
             tool_calls.append(
                 ToolCall(
                     id=str(tc.get("id") or ""),
-                    name=str(fn.get("name") or ""),
-                    arguments_json=str(fn.get("arguments") or ""),
+                    name=str(fn_dict.get("name") or ""),
+                    arguments_json=str(fn_dict.get("arguments") or ""),
                 )
             )
         parsed_tool_calls = tuple(tool_calls)
@@ -288,14 +318,24 @@ class OpenAICompatClient:
 
         usage = data.get("usage")
         if isinstance(usage, dict):
-            input_tokens = int(usage.get("prompt_tokens") or 0)
-            output_tokens = int(usage.get("completion_tokens") or 0)
-            details = usage.get("completion_tokens_details") or {}
-            reasoning_tokens = int(
-                details.get("reasoning_tokens")
-                or usage.get("reasoning_tokens")
-                or 0
-            )
+            details = usage.get("completion_tokens_details")
+            if details is not None and not isinstance(details, dict):
+                raise ProviderUnavailableError(
+                    "Malformed provider response: completion_tokens_details is not an object"
+                )
+            details_dict = details or {}
+            try:
+                input_tokens = int(usage.get("prompt_tokens") or 0)
+                output_tokens = int(usage.get("completion_tokens") or 0)
+                reasoning_tokens = int(
+                    details_dict.get("reasoning_tokens")
+                    or usage.get("reasoning_tokens")
+                    or 0
+                )
+            except (TypeError, ValueError) as exc:
+                raise ProviderUnavailableError(
+                    self._sanitize(f"Malformed provider usage metrics: {exc}")
+                ) from exc
             usage_estimated = False
         else:
             input_tokens = _estimate_tokens(json.dumps(messages))
@@ -333,7 +373,7 @@ class OpenAICompatClient:
 
     def _sanitize(self, message: str) -> str:
         sanitized = message
-        for key in self._api_keys:
+        for key in sorted(self._api_keys, key=len, reverse=True):
             if key:
                 sanitized = sanitized.replace(key, "[REDACTED]")
         return sanitized
