@@ -59,11 +59,11 @@ class TestContextManager:
             _make_tool_msg("c1", "a" * 800),
         ]
 
-        result = cm.prepare(messages)
+        result, compacted = cm.prepare(messages)
 
         assert result == messages
         assert result is not messages
-        assert cm.compacted_count == 0
+        assert compacted == 0
 
     def test_over_threshold_pins_prefix_and_keeps_recent_turns_and_masks_older_tools(
         self,
@@ -95,7 +95,7 @@ class TestContextManager:
         ]
         original_snapshot = copy.deepcopy(messages)
 
-        result = cm.prepare(messages)
+        result, compacted = cm.prepare(messages)
 
         # Original messages must not be mutated
         assert messages == original_snapshot
@@ -103,7 +103,7 @@ class TestContextManager:
         assert result[0] == messages[0]
         assert result[1] == messages[1]
         # Compacted count: c1 (1200) and c2 (900) -> 2
-        assert cm.compacted_count == 2
+        assert compacted == 2
         # Turn 1 assistant intact, tool c1 masked
         assert result[2] == messages[2]
         assert (
@@ -134,9 +134,9 @@ class TestContextManager:
             _make_tool_msg("c2", "ok"),
         ]
 
-        result = cm.prepare(messages)
+        result, compacted = cm.prepare(messages)
 
-        assert cm.compacted_count == 1
+        assert compacted == 1
         assert (
             result[3]["content"]
             == "[omitted older tool output: 2000 chars from tool \u2014 re-read if needed]"
@@ -158,13 +158,13 @@ class TestContextManager:
             _make_tool_msg("c4", "d" * 600),
         ]
 
-        res_3 = cm.prepare(messages, keep_turns=3)
-        assert cm.compacted_count == 1
+        res_3, compacted_3 = cm.prepare(messages, keep_turns=3)
+        assert compacted_3 == 1
         assert res_3[3]["content"].startswith("[omitted older tool output: 600 chars from read_file")
         assert res_3[5]["content"] == "b" * 600
 
-        res_1 = cm.prepare(messages, keep_turns=1)
-        assert cm.compacted_count == 3
+        res_1, compacted_1 = cm.prepare(messages, keep_turns=1)
+        assert compacted_1 == 3
         assert res_1[3]["content"].startswith("[omitted older tool output:")
         assert res_1[5]["content"].startswith("[omitted older tool output:")
         assert res_1[7]["content"].startswith("[omitted older tool output:")

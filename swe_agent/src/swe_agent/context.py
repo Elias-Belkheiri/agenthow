@@ -71,24 +71,21 @@ class ContextManager:
 
     def __init__(self, budget: BudgetConfig) -> None:
         self.budget = budget
-        self.compacted_count: int = 0
 
     def prepare(
         self,
         messages: list[dict[str, Any]],
         *,
         keep_turns: int | None = None,
-    ) -> list[dict[str, Any]]:
-        """Return a prepared copy of ``messages``, masking older large tool outputs if needed."""
-        self.compacted_count = 0
-
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Return ``(prepared_messages, compacted_count)``, masking older large tool outputs."""
         if keep_turns is None:
             threshold = self.budget.max_context_tokens * _COMPACT_THRESHOLD_RATIO
             if estimate_tokens(messages) <= threshold:
-                return list(messages)
+                return list(messages), 0
 
         if len(messages) <= 2:
-            return list(messages)
+            return list(messages), 0
 
         prefix = list(messages[:2])
         turns = _group_turns(messages[2:])
@@ -106,6 +103,7 @@ class ContextManager:
 
         tool_names: dict[str, str] = {}
         prepared: list[dict[str, Any]] = prefix
+        compacted_count = 0
 
         for turn in older_turns:
             for msg in turn:
@@ -123,7 +121,7 @@ class ContextManager:
                             f"from {tool_name} \u2014 re-read if needed]"
                         )
                         prepared.append({**msg, "content": stub})
-                        self.compacted_count += 1
+                        compacted_count += 1
                     else:
                         prepared.append(msg)
                 else:
@@ -132,7 +130,7 @@ class ContextManager:
         for turn in recent_turns:
             prepared.extend(turn)
 
-        return prepared
+        return prepared, compacted_count
 
 
 class BudgetTracker:
