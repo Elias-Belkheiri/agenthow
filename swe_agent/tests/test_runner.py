@@ -350,7 +350,14 @@ def test_cli_run_refuses_missing_api_keys(
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
 ) -> None:
-    for var in ("SWE_AGENT_API_KEYS", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "GROQ_API_KEY"):
+    for var in (
+        "SWE_AGENT_API_KEYS",
+        "OPENAI_API_KEY",
+        "OPENROUTER_API_KEY",
+        "GROQ_API_KEY",
+        "GEMINI_API_KEY",
+        "GOOGLE_API_KEY",
+    ):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setattr(cli, "_load_dotenv", lambda: None)
 
@@ -771,3 +778,16 @@ def test_cli_loads_dotenv_groq_key(
 
     cli._load_dotenv()
     assert cli._resolve_api_keys() == ["gsk_test_dotenv"]
+
+
+def test_cli_resolves_provider_matched_key_for_gemini_and_groq(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("SWE_AGENT_API_KEYS", raising=False)
+    monkeypatch.setenv("GROQ_API_KEY", "gsk_1")
+    monkeypatch.setenv("GEMINI_API_KEY", "AIza_1")
+
+    assert cli._resolve_api_keys("https://api.groq.com/openai/v1") == ["gsk_1"]
+    assert cli._resolve_api_keys("https://generativelanguage.googleapis.com/v1beta/openai") == [
+        "AIza_1"
+    ]

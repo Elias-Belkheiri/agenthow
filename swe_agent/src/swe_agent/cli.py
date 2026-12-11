@@ -52,14 +52,31 @@ def _load_dotenv() -> None:
         break
 
 
-def _resolve_api_keys() -> list[str]:
-    """Read API keys from SWE_AGENT_API_KEYS or fallback provider env vars."""
+def _resolve_api_keys(base_url: str = "") -> list[str]:
+    """Read API keys from SWE_AGENT_API_KEYS or provider-matched fallback env vars."""
     raw = os.environ.get("SWE_AGENT_API_KEYS", "").strip()
     if raw:
         keys = [k.strip() for k in raw.split(",") if k.strip()]
         if keys:
             return keys
-    for env_var in ("OPENAI_API_KEY", "OPENROUTER_API_KEY", "GROQ_API_KEY"):
+
+    lower_url = base_url.lower()
+    if "generativelanguage.googleapis.com" in lower_url:
+        preferred = ("GEMINI_API_KEY", "GOOGLE_API_KEY")
+    elif "groq.com" in lower_url:
+        preferred = ("GROQ_API_KEY",)
+    elif "openrouter.ai" in lower_url:
+        preferred = ("OPENROUTER_API_KEY",)
+    else:
+        preferred = (
+            "OPENAI_API_KEY",
+            "OPENROUTER_API_KEY",
+            "GROQ_API_KEY",
+            "GEMINI_API_KEY",
+            "GOOGLE_API_KEY",
+        )
+
+    for env_var in preferred:
         val = os.environ.get(env_var, "").strip()
         if val:
             return [val]
@@ -127,13 +144,6 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def _cmd_run(args: argparse.Namespace) -> int:
     _load_dotenv()
-    api_keys = _resolve_api_keys()
-    if not api_keys:
-        print(
-            "Error: No API key found. Set SWE_AGENT_API_KEYS, OPENAI_API_KEY, OPENROUTER_API_KEY, or GROQ_API_KEY.",
-            file=sys.stderr,
-        )
-        return 1
 
     resume = args.resume is not None
     run_id = args.run_id
@@ -158,6 +168,14 @@ def _cmd_run(args: argparse.Namespace) -> int:
     base_url = args.base_url or (
         existing_manifest.base_url if existing_manifest else _DEFAULT_BASE_URL
     )
+    api_keys = _resolve_api_keys(base_url)
+    if not api_keys:
+        print(
+            "Error: No API key found. Set SWE_AGENT_API_KEYS, OPENAI_API_KEY, "
+            "OPENROUTER_API_KEY, GROQ_API_KEY, or GEMINI_API_KEY.",
+            file=sys.stderr,
+        )
+        return 1
     if existing_manifest is not None:
         budget_updates: dict[str, int] = {}
         if args.max_steps is not None:
