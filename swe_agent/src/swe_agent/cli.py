@@ -3,19 +3,31 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from collections.abc import Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 
+from pydantic import ValidationError
+
 from swe_agent.controller import TaskController
 from swe_agent.dataset import load_tasks
 from swe_agent.evaluator import SweEvaluator
 from swe_agent.llm.openai_compat import OpenAICompatClient
-from swe_agent.models import BudgetConfig, TaskSpec
-from swe_agent.runner import BatchRunner, read_manifest
+from swe_agent.models import BudgetConfig, SweAgentError, TaskSpec
+from swe_agent.runner import (
+    BatchRunner,
+    read_manifest,
+    validate_safe_id,
+    write_text_atomic,
+)
 from swe_agent.runtime.docker_runtime import DockerRuntime
+
+_DEFAULT_BASE_URL = "https://api.openai.com/v1"
+_DEFAULT_MAX_STEPS = 30
+_DEFAULT_MAX_CONTEXT_TOKENS = 64_000
 
 
 def _resolve_api_keys() -> list[str]:
@@ -51,8 +63,8 @@ def _build_parser() -> argparse.ArgumentParser:
     run_p.add_argument("--model", default=None, help="Model name")
     run_p.add_argument(
         "--base-url",
-        default="https://api.openai.com/v1",
-        help="OpenAI-compatible API base URL",
+        default=None,
+        help=f"OpenAI-compatible API base URL (default: {_DEFAULT_BASE_URL})",
     )
     run_p.add_argument("--instances", default=None, help="Comma-separated instance IDs")
     run_p.add_argument("--repo", default=None, help="Filter tasks by repository")
@@ -67,12 +79,17 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     run_p.add_argument("--runs-dir", type=Path, default=Path("runs"), help="Runs output directory")
     run_p.add_argument("--skip-eval", action="store_true", help="Skip evaluation after solving")
-    run_p.add_argument("--max-steps", type=int, default=30, help="Max steps per task")
+    run_p.add_argument(
+        "--max-steps",
+        type=int,
+        default=None,
+        help=f"Max steps per task (default: {_DEFAULT_MAX_STEPS})",
+    )
     run_p.add_argument(
         "--max-context-tokens",
         type=int,
-        default=64_000,
-        help="Max context tokens per request",
+        default=None,
+        help=f"Max context tokens per request (default: {_DEFAULT_MAX_CONTEXT_TOKENS})",
     )
 
     eval_p = subparsers.add_parser("eval", help="Re-evaluate saved patches for a run")
@@ -105,36 +122,64 @@ def _cmd_run(args: argparse.Namespace) -> int:
             return 1
         run_id = _default_run_id()
 
-    model = args.model
+    validate_safe_id(run_id, "run_id")
+
     manifest_path = Path(args.runs_dir) / run_id / "manifest.json"
-    if not model and resume and manifest_path.exists():
-        model = read_manifest(manifest_path).model
+    existing_manifest = read_manifest(manifest_path) if resume and manifest_path.exists() else None
+
+    model = args.model or (existing_manifest.model if existing_manifest else None)
     if not model:
         print("Error: --model is required.", file=sys.stderr)
         return 1
 
+    base_url = args.base_url or (
+        existing_manifest.base_url if existing_manifest else _DEFAULT_BASE_URL
+    )
+    if existing_manifest is not None:
+        budget_updates: dict[str, int] = {}
+        if args.max_steps is not None:
+            budget_updates["max_steps"] = args.max_steps
+        if args.max_context_tokens is not None:
+            budget_updates["max_context_tokens"] = args.max_context_tokens
+        budget = existing_manifest.budget.model_copy(update=budget_updates)
+    else:
+        budget = BudgetConfig(
+            max_steps=args.max_steps if args.max_steps is not None else _DEFAULT_MAX_STEPS,
+            max_context_tokens=(
+                args.max_context_tokens
+                if args.max_context_tokens is not None
+                else _DEFAULT_MAX_CONTEXT_TOKENS
+            ),
+        )
+
     instance_ids = _parse_instances(args.instances)
+    if instance_ids:
+        for iid in instance_ids:
+            validate_safe_id(iid, "instance_id")
+
     tasks = load_tasks(
         instance_ids=instance_ids,
         repo=args.repo,
         limit=args.limit,
     )
-    budget = BudgetConfig(
-        max_steps=args.max_steps,
-        max_context_tokens=args.max_context_tokens,
-    )
 
     runtime = DockerRuntime()
-    llm = OpenAICompatClient(args.base_url, model, api_keys)
+    llm = OpenAICompatClient(base_url, model, api_keys)
+    runner: BatchRunner | None = None
     try:
-        controller = TaskController(llm, runtime, budget)
+        controller = TaskController(
+            llm,
+            runtime,
+            budget,
+            cancelled=lambda: runner.is_cancelled if runner is not None else False,
+        )
         evaluator = SweEvaluator(runtime)
         runner = BatchRunner(controller, evaluator, runtime, runs_dir=args.runs_dir)
         summary = runner.run(
             tasks,
             run_id=run_id,
             model=model,
-            base_url=args.base_url,
+            base_url=base_url,
             budget=budget,
             resume=resume,
             skip_eval=args.skip_eval,
@@ -146,6 +191,10 @@ def _cmd_run(args: argparse.Namespace) -> int:
 
 
 def _cmd_eval(args: argparse.Namespace) -> int:
+    validate_safe_id(args.run_id, "run_id")
+    if args.instance:
+        validate_safe_id(args.instance, "instance_id")
+
     run_dir = Path(args.runs_dir) / args.run_id
     if not run_dir.exists():
         print(f"Error: Run directory not found: {run_dir}", file=sys.stderr)
@@ -175,6 +224,7 @@ def _cmd_eval(args: argparse.Namespace) -> int:
     evaluator = SweEvaluator(runtime)
 
     for instance_id in instance_ids:
+        validate_safe_id(instance_id, "instance_id")
         patch_path = run_dir / instance_id / "patch.diff"
         if not patch_path.exists():
             continue
@@ -184,14 +234,16 @@ def _cmd_eval(args: argparse.Namespace) -> int:
             continue
         patch = patch_path.read_text(encoding="utf-8")
         eval_result = evaluator.evaluate(task, patch, run_id=args.run_id)
-        (run_dir / instance_id / "eval.json").write_text(
+        write_text_atomic(
+            run_dir / instance_id / "eval.json",
             eval_result.model_dump_json(indent=2),
-            encoding="utf-8",
         )
     return 0
 
 
 def _cmd_cleanup(args: argparse.Namespace) -> int:
+    if args.run_id is not None:
+        validate_safe_id(args.run_id, "run_id")
     runtime = DockerRuntime()
     removed = runtime.cleanup_by_run_id(args.run_id)
     for cid in removed:
@@ -203,14 +255,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Entry point for the swe-agent CLI."""
     parser = _build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
-    if args.command == "run":
-        return _cmd_run(args)
-    if args.command == "eval":
-        return _cmd_eval(args)
-    if args.command == "cleanup":
-        return _cmd_cleanup(args)
+    try:
+        if args.command == "run":
+            return _cmd_run(args)
+        if args.command == "eval":
+            return _cmd_eval(args)
+        if args.command == "cleanup":
+            return _cmd_cleanup(args)
+    except (SweAgentError, ValueError, OSError, ValidationError, json.JSONDecodeError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
     parser.error(f"Unknown command: {args.command}")
-    return 2
+    raise AssertionError("unreachable")
 
 
 if __name__ == "__main__":

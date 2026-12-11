@@ -13,6 +13,7 @@ import pytest
 from swe_agent import cli
 from swe_agent.models import (
     BudgetConfig,
+    ContainerSpawnError,
     EvalResult,
     StopReason,
     TaskResult,
@@ -389,7 +390,7 @@ def test_cli_run_reads_env_api_keys_and_runs_batch(
     monkeypatch.setattr(
         cli,
         "TaskController",
-        lambda llm, rt, budget: FakeController({"t1": _make_result("t1")}),
+        lambda llm, rt, budget, **_kw: FakeController({"t1": _make_result("t1")}),
     )
     monkeypatch.setattr(
         cli,
@@ -499,7 +500,7 @@ def test_cli_run_parses_comma_separated_swe_agent_api_keys(
     monkeypatch.setattr(
         cli,
         "TaskController",
-        lambda llm, rt, budget: FakeController({"t1": _make_result("t1")}),
+        lambda llm, rt, budget, **_kw: FakeController({"t1": _make_result("t1")}),
     )
     monkeypatch.setattr(cli, "SweEvaluator", lambda rt: FakeEvaluator(resolved_ids={"t1"}))
 
@@ -508,3 +509,251 @@ def test_cli_run_parses_comma_separated_swe_agent_api_keys(
     )
     assert exit_code == 0
     assert captured_keys == [["k1", "k2", "k3"]]
+
+
+def test_provider_fatal_marks_failed_and_resume_skips_failed(tmp_path: Path) -> None:
+    tasks = [_make_task("t1"), _make_task("t2")]
+    controller = FakeController(
+        {
+            "t1": _make_result("t1", stop_reason=StopReason.PROVIDER_FATAL, patch=""),
+            "t2": _make_result("t2", stop_reason=StopReason.FINISHED),
+        }
+    )
+    evaluator = FakeEvaluator(resolved_ids={"t2"})
+    runtime = FakeRuntime()
+    runner = BatchRunner(controller, evaluator, runtime, runs_dir=tmp_path)
+
+    summary1 = runner.run(
+        tasks,
+        run_id="run-fatal",
+        model="gpt-4o",
+        base_url="https://api.example.com/v1",
+        budget=BudgetConfig(),
+    )
+    assert summary1.failed == 1
+    assert summary1.completed == 1
+    assert evaluator.evaluated_calls == [("t2", controller.results_by_id["t2"].patch, "run-fatal")]
+
+    controller.called_ids.clear()
+    summary2 = runner.run(
+        tasks,
+        run_id="run-fatal",
+        model="gpt-4o",
+        base_url="https://api.example.com/v1",
+        budget=BudgetConfig(),
+        resume=True,
+    )
+    assert controller.called_ids == []
+    assert summary2.failed == 1
+    assert summary2.completed == 1
+
+
+def test_controller_returning_cancelled_aborts_and_marks_retryable(tmp_path: Path) -> None:
+    tasks = [_make_task("t1"), _make_task("t2")]
+    controller = FakeController(
+        {
+            "t1": _make_result("t1", stop_reason=StopReason.CANCELLED, patch=""),
+            "t2": _make_result("t2"),
+        }
+    )
+    evaluator = FakeEvaluator()
+    runtime = FakeRuntime()
+    runner = BatchRunner(controller, evaluator, runtime, runs_dir=tmp_path)
+
+    summary = runner.run(
+        tasks,
+        run_id="run-solve-cancel",
+        model="gpt-4o",
+        base_url="https://api.example.com/v1",
+        budget=BudgetConfig(),
+    )
+
+    assert controller.called_ids == ["t1"]
+    assert summary.aborted_reason == "cancelled"
+    assert summary.retryable_errors == 1
+    assert "run-solve-cancel" in runtime.cleanup_calls
+    manifest = RunManifest.model_validate_json(
+        (tmp_path / "run-solve-cancel" / "manifest.json").read_text(encoding="utf-8")
+    )
+    assert manifest.tasks == {"t1": TaskStatus.ERROR_RETRYABLE, "t2": TaskStatus.PENDING}
+
+
+def test_retry_unlinks_stale_trace_file(tmp_path: Path) -> None:
+    run_dir = tmp_path / "run-trace"
+    t1_dir = run_dir / "t1"
+    t1_dir.mkdir(parents=True)
+    trace_file = t1_dir / "trace.jsonl"
+    trace_file.write_text('{"stale": true}\n', encoding="utf-8")
+
+    write_manifest_atomic(
+        run_dir / "manifest.json",
+        RunManifest(
+            run_id="run-trace",
+            created_at="2026-01-01T00:00:00+00:00",
+            model="gpt-4o",
+            base_url="https://api.example.com/v1",
+            budget=BudgetConfig(),
+            tasks={"t1": TaskStatus.ERROR_RETRYABLE},
+        ),
+    )
+
+    trace_existed_at_solve: list[bool] = []
+    controller = FakeController({"t1": _make_result("t1")})
+    controller.on_solve = lambda _t, _r: trace_existed_at_solve.append(trace_file.exists())
+
+    runner = BatchRunner(controller, FakeEvaluator(), FakeRuntime(), runs_dir=tmp_path)
+    runner.run(
+        [_make_task("t1")],
+        run_id="run-trace",
+        model="gpt-4o",
+        base_url="https://api.example.com/v1",
+        budget=BudgetConfig(),
+        resume=True,
+    )
+    assert trace_existed_at_solve == [False]
+
+
+@pytest.mark.parametrize("bad_id", ["", ".", "..", "a/b", "a\\b"])
+def test_validate_safe_id_rejects_traversal(tmp_path: Path, bad_id: str) -> None:
+    runner = BatchRunner(FakeController({}), FakeEvaluator(), FakeRuntime(), runs_dir=tmp_path)
+    with pytest.raises(ValueError, match="Invalid run_id"):
+        runner.run(
+            [_make_task("t1")],
+            run_id=bad_id,
+            model="gpt-4o",
+            base_url="https://api.example.com/v1",
+            budget=BudgetConfig(),
+        )
+
+    with pytest.raises(ValueError, match="Invalid instance_id"):
+        runner.run(
+            [_make_task(bad_id)],
+            run_id="safe-run",
+            model="gpt-4o",
+            base_url="https://api.example.com/v1",
+            budget=BudgetConfig(),
+        )
+
+
+def test_cli_resume_restores_manifest_config_and_wires_cancelled(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    run_dir = tmp_path / "r-res"
+    run_dir.mkdir(parents=True)
+    write_manifest_atomic(
+        run_dir / "manifest.json",
+        RunManifest(
+            run_id="r-res",
+            created_at="2026-01-01T00:00:00+00:00",
+            model="saved-model",
+            base_url="https://saved.example.com/v1",
+            budget=BudgetConfig(max_steps=12, max_context_tokens=16_000),
+            tasks={"t1": TaskStatus.DONE, "t2": TaskStatus.PENDING},
+        ),
+    )
+
+    seen_llm_args: list[tuple[str, str]] = []
+    seen_budget: list[BudgetConfig] = []
+    seen_cancelled: list[Any] = []
+
+    class StubLLM:
+        def __init__(self, base_url: str, model: str, api_keys: list[str]) -> None:
+            seen_llm_args.append((base_url, model))
+
+        def close(self) -> None:
+            pass
+
+    def fake_controller_factory(llm: Any, rt: Any, budget: BudgetConfig, **kw: Any) -> FakeController:
+        seen_budget.append(budget)
+        seen_cancelled.append(kw.get("cancelled"))
+        return FakeController({"t1": _make_result("t1"), "t2": _make_result("t2")})
+
+    monkeypatch.setattr(cli, "DockerRuntime", lambda: FakeRuntime())
+    monkeypatch.setattr(cli, "OpenAICompatClient", StubLLM)
+    monkeypatch.setattr(cli, "load_tasks", lambda **_kw: [_make_task("t1"), _make_task("t2")])
+    monkeypatch.setattr(cli, "TaskController", fake_controller_factory)
+    monkeypatch.setattr(cli, "SweEvaluator", lambda rt: FakeEvaluator(resolved_ids={"t2"}))
+
+    exit_code = cli.main(["run", "--resume", "r-res", "--runs-dir", str(tmp_path)])
+    assert exit_code == 0
+    assert seen_llm_args == [("https://saved.example.com/v1", "saved-model")]
+    assert seen_budget[0].max_steps == 12
+    assert seen_budget[0].max_context_tokens == 16_000
+    assert callable(seen_cancelled[0])
+    assert seen_cancelled[0]() is False
+
+
+def test_cli_resume_without_run_id_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    exit_code = cli.main(["run", "--resume"])
+    assert exit_code == 1
+    assert "--resume requires --run-id" in capsys.readouterr().err
+
+
+def test_cli_eval_errors_and_filters(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    # Missing run directory
+    assert cli.main(["eval", "--run-id", "missing", "--runs-dir", str(tmp_path)]) == 1
+    assert "Run directory not found" in capsys.readouterr().err
+
+    # Fallback scan without manifest.json + --instance filter
+    run_dir = tmp_path / "r-no-manifest"
+    for tid in ("t1", "t2"):
+        tdir = run_dir / tid
+        tdir.mkdir(parents=True)
+        (tdir / "patch.diff").write_text(f"diff {tid}", encoding="utf-8")
+
+    evaluator = FakeEvaluator(resolved_ids={"t2"})
+    monkeypatch.setattr(cli, "DockerRuntime", lambda: FakeRuntime())
+    monkeypatch.setattr(cli, "SweEvaluator", lambda rt: evaluator)
+    monkeypatch.setattr(
+        cli,
+        "load_tasks",
+        lambda instance_ids=None, **_kw: [_make_task(i) for i in (instance_ids or ["t1", "t2"])],
+    )
+
+    assert cli.main(["eval", "--run-id", "r-no-manifest", "--runs-dir", str(tmp_path), "--instance", "t2"]) == 0
+    assert [c[0] for c in evaluator.evaluated_calls] == ["t2"]
+
+    evaluator.evaluated_calls.clear()
+    assert cli.main(["eval", "--run-id", "r-no-manifest", "--runs-dir", str(tmp_path)]) == 0
+    assert [c[0] for c in evaluator.evaluated_calls] == ["t1", "t2"]
+
+
+def test_cli_handles_container_spawn_error_and_invalid_run_id_cleanly(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    assert cli.main(["cleanup", "--run-id", "../escape"]) == 1
+    assert "Invalid run_id" in capsys.readouterr().err
+
+    class BrokenRuntime(FakeRuntime):
+        def check_available(self) -> None:
+            raise ContainerSpawnError("docker daemon unreachable")
+
+    class StubLLM:
+        def __init__(self, base_url: str, model: str, api_keys: list[str]) -> None:
+            pass
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(cli, "DockerRuntime", BrokenRuntime)
+    monkeypatch.setattr(cli, "OpenAICompatClient", StubLLM)
+    monkeypatch.setattr(cli, "load_tasks", lambda **_kw: [_make_task("t1")])
+
+    exit_code = cli.main(
+        ["run", "--model", "gpt-4o", "--run-id", "r-err", "--runs-dir", str(tmp_path)]
+    )
+    assert exit_code == 1
+    assert "docker daemon unreachable" in capsys.readouterr().err

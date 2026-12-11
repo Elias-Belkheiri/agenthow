@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 import signal
 import threading
-import time
 from collections.abc import Callable, Sequence
 from datetime import datetime, timezone
 from enum import Enum
@@ -101,12 +100,24 @@ class RuntimeProtocol(Protocol):
     def cleanup_by_run_id(self, run_id: str | None = None) -> list[str]: ...
 
 
-def write_manifest_atomic(path: Path, manifest: RunManifest) -> None:
-    """Persist manifest JSON atomically via a temporary file and os.replace."""
+def validate_safe_id(value: str, label: str = "id") -> str:
+    """Validate that a run_id or instance_id is a safe single path component."""
+    if not value or value in {".", ".."} or "/" in value or "\\" in value:
+        raise ValueError(f"Invalid {label}: {value!r}")
+    return value
+
+
+def write_text_atomic(path: Path, content: str) -> None:
+    """Persist text atomically via a temporary file and os.replace."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = path.with_name(f"{path.name}.tmp")
-    tmp_path.write_text(manifest.model_dump_json(indent=2), encoding="utf-8")
+    tmp_path.write_text(content, encoding="utf-8")
     os.replace(tmp_path, path)
+
+
+def write_manifest_atomic(path: Path, manifest: RunManifest) -> None:
+    """Persist manifest JSON atomically via a temporary file and os.replace."""
+    write_text_atomic(path, manifest.model_dump_json(indent=2))
 
 
 def read_manifest(path: Path) -> RunManifest:
@@ -146,7 +157,6 @@ class BatchRunner:
         runtime: RuntimeProtocol,
         runs_dir: Path = Path("runs"),
         circuit_breaker_threshold: int = 2,
-        clock: Callable[[], float] = time.monotonic,
         cancelled: Callable[[], bool] | None = None,
     ) -> None:
         self._controller = controller
@@ -154,8 +164,15 @@ class BatchRunner:
         self._runtime = runtime
         self._runs_dir = Path(runs_dir)
         self._circuit_breaker_threshold = max(1, circuit_breaker_threshold)
-        self._clock = clock
         self._external_cancelled = cancelled
+        self._signal_cancelled = False
+
+    @property
+    def is_cancelled(self) -> bool:
+        """Return True if a signal or external cancellation callback was triggered."""
+        return self._signal_cancelled or (
+            self._external_cancelled() if self._external_cancelled is not None else False
+        )
 
     def run(
         self,
@@ -169,6 +186,10 @@ class BatchRunner:
         skip_eval: bool = False,
     ) -> BatchSummary:
         """Run or resume a batch of tasks, persisting checkpoints after each task."""
+        validate_safe_id(run_id, "run_id")
+        for task in tasks:
+            validate_safe_id(task.instance_id, "instance_id")
+
         self._runtime.check_available()
 
         run_dir = self._runs_dir / run_id
@@ -184,16 +205,10 @@ class BatchRunner:
             resume=resume,
         )
 
-        signal_cancelled = False
-
-        def is_cancelled() -> bool:
-            return signal_cancelled or (
-                self._external_cancelled() if self._external_cancelled is not None else False
-            )
+        self._signal_cancelled = False
 
         def _handle_signal(_signum: int, _frame: Any) -> None:
-            nonlocal signal_cancelled
-            signal_cancelled = True
+            self._signal_cancelled = True
 
         prev_handlers = self._install_signal_handlers(_handle_signal)
         aborted_reason: str | None = None
@@ -201,7 +216,7 @@ class BatchRunner:
 
         try:
             for task in tasks:
-                if is_cancelled():
+                if self.is_cancelled:
                     aborted_reason = "cancelled"
                     self._runtime.cleanup_by_run_id(run_id)
                     break
@@ -212,16 +227,18 @@ class BatchRunner:
 
                 task_dir = run_dir / task.instance_id
                 task_dir.mkdir(parents=True, exist_ok=True)
+                trace_path = task_dir / "trace.jsonl"
+                trace_path.unlink(missing_ok=True)
 
                 result = self._controller.solve(
                     task,
                     run_id=run_id,
-                    trace_path=task_dir / "trace.jsonl",
+                    trace_path=trace_path,
                 )
-                (task_dir / "patch.diff").write_text(result.patch, encoding="utf-8")
-                (task_dir / "result.json").write_text(
+                write_text_atomic(task_dir / "patch.diff", result.patch)
+                write_text_atomic(
+                    task_dir / "result.json",
                     result.model_dump_json(indent=2),
-                    encoding="utf-8",
                 )
 
                 status = _map_stop_reason(result.stop_reason)
@@ -234,9 +251,9 @@ class BatchRunner:
                         result.patch,
                         run_id=run_id,
                     )
-                    (task_dir / "eval.json").write_text(
+                    write_text_atomic(
+                        task_dir / "eval.json",
                         eval_result.model_dump_json(indent=2),
-                        encoding="utf-8",
                     )
 
                 if result.stop_reason == StopReason.PROVIDER_UNAVAILABLE:
@@ -249,7 +266,7 @@ class BatchRunner:
                     self._runtime.cleanup_by_run_id(run_id)
                     break
 
-                if result.stop_reason == StopReason.CANCELLED or is_cancelled():
+                if result.stop_reason == StopReason.CANCELLED or self.is_cancelled:
                     aborted_reason = "cancelled"
                     self._runtime.cleanup_by_run_id(run_id)
                     break
