@@ -506,3 +506,30 @@ def test_cancelled_stops_cleanly() -> None:
     assert result.steps_used == 0
     assert result.patch == "diff --git a/c.py b/c.py\n+cancel\n"
     assert session.closed is True
+
+
+def test_budget_time_stops_and_exports_patch() -> None:
+    times = iter([0.0, 1.0, 15.0, 15.0])
+    session = FakeContainerSession(diff_output="diff --git a/t.py b/t.py\n+time\n")
+    runtime = FakeContainerRuntime(session)
+    llm = FakeLLMClient(
+        [
+            LLMResponse(
+                content="",
+                tool_calls=(ToolCall(id="c1", name="read_file", arguments_json='{"path": "a.py"}'),),
+                input_tokens=10,
+                output_tokens=5,
+            ),
+        ]
+    )
+    budget = BudgetConfig(max_wall_seconds=10.0)
+    result = TaskController(
+        llm,
+        runtime,
+        budget=budget,
+        clock=lambda: next(times, 15.0),
+    ).solve(_sample_task(), run_id="run-time")
+    assert result.stop_reason == StopReason.BUDGET_TIME
+    assert result.steps_used == 1
+    assert result.patch == "diff --git a/t.py b/t.py\n+time\n"
+    assert session.closed is True
