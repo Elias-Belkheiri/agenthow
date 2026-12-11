@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from enum import Enum
+from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -64,6 +65,7 @@ class ToolCall(BaseModel):
     id: str
     name: str
     arguments_json: str
+    extra_content: dict[str, Any] | None = None
 
 
 class ToolResult(BaseModel):

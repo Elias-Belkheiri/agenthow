@@ -47,20 +47,23 @@ def _serialize_assistant_message(resp: LLMResponse) -> dict[str, Any]:
     """Convert an LLMResponse into an OpenAI-compatible assistant message dict."""
     if not resp.tool_calls:
         return {"role": "assistant", "content": resp.content}
+    serialized_calls: list[dict[str, Any]] = []
+    for tc in resp.tool_calls:
+        entry: dict[str, Any] = {
+            "id": tc.id,
+            "type": "function",
+            "function": {
+                "name": tc.name,
+                "arguments": tc.arguments_json,
+            },
+        }
+        if tc.extra_content is not None:
+            entry["extra_content"] = tc.extra_content
+        serialized_calls.append(entry)
     return {
         "role": "assistant",
         "content": resp.content or None,
-        "tool_calls": [
-            {
-                "id": tc.id,
-                "type": "function",
-                "function": {
-                    "name": tc.name,
-                    "arguments": tc.arguments_json,
-                },
-            }
-            for tc in resp.tool_calls
-        ],
+        "tool_calls": serialized_calls,
     }
 
 

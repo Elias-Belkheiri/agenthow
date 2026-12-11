@@ -534,3 +534,52 @@ def test_sanitize_redacts_longer_keys_before_shorter_prefixes() -> None:
     msg = str(exc_info.value)
     assert "sk-abc" not in msg
     assert "def" not in msg
+
+
+def test_preserves_extra_content_thought_signature_on_tool_calls() -> None:
+    from swe_agent.controller import _serialize_assistant_message
+
+    clock = FakeClock()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "finish_reason": "tool_calls",
+                        "message": {
+                            "content": None,
+                            "tool_calls": [
+                                {
+                                    "id": "call_1",
+                                    "type": "function",
+                                    "function": {"name": "bash", "arguments": '{"command":"ls"}'},
+                                    "extra_content": {"google": {"thought_signature": "sig_123"}},
+                                }
+                            ],
+                        },
+                    }
+                ],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+            },
+        )
+
+    client = OpenAICompatClient(
+        base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+        model="gemini-3.5-flash",
+        api_keys=["AIza-test"],
+        transport=httpx.MockTransport(handler),
+        sleep=clock.sleep,
+        clock=clock.clock,
+    )
+    try:
+        resp = client.complete([{"role": "user", "content": "hi"}])
+    finally:
+        client.close()
+
+    assert resp.tool_calls[0].extra_content == {"google": {"thought_signature": "sig_123"}}
+    serialized = _serialize_assistant_message(resp)
+    assert serialized["tool_calls"][0]["extra_content"] == {
+        "google": {"thought_signature": "sig_123"}
+    }

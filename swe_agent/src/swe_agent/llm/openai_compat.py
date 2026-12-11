@@ -333,11 +333,13 @@ class OpenAICompatClient:
                     "Malformed provider response: tool_call function is not an object"
                 )
             fn_dict = fn or {}
+            extra_content = tc.get("extra_content")
             tool_calls.append(
                 ToolCall(
                     id=str(tc.get("id") or ""),
                     name=str(fn_dict.get("name") or ""),
                     arguments_json=str(fn_dict.get("arguments") or ""),
+                    extra_content=extra_content if isinstance(extra_content, dict) else None,
                 )
             )
         parsed_tool_calls = tuple(tool_calls)
