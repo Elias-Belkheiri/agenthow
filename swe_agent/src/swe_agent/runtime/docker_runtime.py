@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 import subprocess
 
+from swe_agent import debug_log
 from swe_agent.models import ContainerLostError, ContainerSpawnError
 from swe_agent.runtime.protocol import ExecResult
 
@@ -156,12 +157,15 @@ class DockerRuntime:
             ) from exc
 
         if inspect.returncode == 0:
+            debug_log.emit("DOCKER", f"Image cached locally: {image}")
             return
 
         pull_cmd = ["docker", "pull"]
         if platform:
             pull_cmd.extend(["--platform", platform])
         pull_cmd.append(image)
+
+        debug_log.emit("DOCKER", f"Pulling image {image} (platform={platform or 'default'})...")
 
         last_error = ""
         for _ in range(2):
@@ -240,10 +244,12 @@ class DockerRuntime:
                 f"Docker returned empty container ID for {image}"
             )
 
+        debug_log.emit("DOCKER", f"Container started: {container_id[:12]} ({task_id})")
         session = DockerSession(container_id)
         try:
             yield session
         finally:
+            debug_log.emit("DOCKER", f"Removing container: {container_id[:12]} ({task_id})")
             session.close()
 
     def cleanup_by_run_id(self, run_id: str | None = None) -> list[str]:

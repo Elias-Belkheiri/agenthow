@@ -7,6 +7,7 @@ import shlex
 import time
 from collections.abc import Callable
 
+from swe_agent import debug_log
 from swe_agent.models import ContainerError, EvalResult, TaskSpec
 from swe_agent.runtime.protocol import ContainerRuntime, ContainerSession
 
@@ -216,6 +217,7 @@ class SweEvaluator:
         started = time.monotonic()
 
         if not patch or not patch.strip():
+            debug_log.emit("EVAL", f"{task.instance_id}: empty_patch (skipping eval container)")
             return EvalResult(
                 instance_id=task.instance_id,
                 resolved=False,
@@ -223,6 +225,7 @@ class SweEvaluator:
                 elapsed_seconds=time.monotonic() - started,
             )
 
+        debug_log.emit("EVAL", f"{task.instance_id}: starting fresh eval container")
         try:
             with self.runtime.session(
                 task.docker_image,
@@ -230,6 +233,7 @@ class SweEvaluator:
                 task_id=task.instance_id,
                 workdir=workdir,
             ) as session:
+                debug_log.emit("EVAL", f"{task.instance_id}: applying model patch ({len(patch)} bytes)")
                 applied, apply_log = _apply_patch_in_session(
                     session,
                     "/tmp/model.patch",
@@ -269,6 +273,7 @@ class SweEvaluator:
                         )
 
                 runner_kind, test_cmd = build_test_command(task)
+                debug_log.emit("EVAL", f"{task.instance_id}: running {runner_kind} tests")
                 full_cmd = (
                     "source /opt/miniconda3/bin/activate testbed >/dev/null 2>&1 || true; "
                     f"{test_cmd}"
@@ -308,6 +313,12 @@ class SweEvaluator:
             else exec_res.exit_code == 0
         )
 
+        debug_log.emit(
+            "EVAL",
+            f"{task.instance_id}: resolved={resolved} "
+            f"(F2P={len(f2p_passed)}/{len(task.fail_to_pass)}, "
+            f"P2P={len(p2p_passed)}/{len(task.pass_to_pass)})",
+        )
         return EvalResult(
             instance_id=task.instance_id,
             resolved=resolved,

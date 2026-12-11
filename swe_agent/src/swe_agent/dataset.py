@@ -6,6 +6,7 @@ import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
+from swe_agent import debug_log
 from swe_agent.models import TaskSpec
 
 
@@ -53,6 +54,7 @@ def load_tasks(
     if limit is not None and limit <= 0:
         return []
 
+    debug_log.emit("DATASET", f"Loading {dataset_name} ({split})")
     if loader is None:
         from datasets import load_dataset
 
@@ -73,4 +75,5 @@ def load_tasks(
         if limit is not None and len(tasks) >= limit:
             break
 
+    debug_log.emit("DATASET", f"Loaded {len(tasks)} task(s)")
     return tasks

@@ -190,22 +190,11 @@ def _cmd_run(args: argparse.Namespace) -> int:
     llm = OpenAICompatClient(base_url, model, api_keys)
     runner: BatchRunner | None = None
     try:
-        def _log_step(task: TaskSpec, record: StepRecord) -> None:
-            calls = ", ".join(tc.name for tc in record.tool_calls) or "text-only"
-            print(
-                f"[{task.instance_id}] step {record.step}: {calls} "
-                f"({record.latency_ms / 1000:.1f}s, in={record.input_tokens}, "
-                f"out={record.output_tokens}, retries={record.retries})",
-                file=sys.stderr,
-                flush=True,
-            )
-
         controller = TaskController(
             llm,
             runtime,
             budget,
             cancelled=lambda: runner.is_cancelled if runner is not None else False,
-            on_step=_log_step,
         )
         evaluator = SweEvaluator(runtime)
         runner = BatchRunner(controller, evaluator, runtime, runs_dir=args.runs_dir)

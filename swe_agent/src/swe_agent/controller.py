@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import IO, Any
 
+from swe_agent import debug_log
 from swe_agent.context import BudgetTracker, ContextManager
 from swe_agent.llm.protocol import LLMClient, LLMResponse
 from swe_agent.models import (
@@ -110,6 +111,7 @@ class TaskController:
     ) -> TaskResult:
         """Run the agent loop on a single TaskSpec and return a TaskResult."""
         tracker = BudgetTracker(self._budget, clock=self._clock)
+        debug_log.emit("TASK", f"Starting {task.instance_id} (image={task.docker_image})")
         try:
             with self._runtime.session(
                 task.docker_image,
@@ -192,7 +194,17 @@ class TaskController:
                 consecutive_no_tool = 0
                 try:
                     for tc in resp.tool_calls:
+                        debug_log.emit(
+                            "TOOL",
+                            f"{task.instance_id} step {tracker.steps_used}: {tc.name}",
+                            detail=debug_log.preview(tc.arguments_json),
+                        )
                         tr = self._execute_tool_call(tools, tc)
+                        debug_log.emit(
+                            "TOOL_ERR" if tr.is_error else "TOOL",
+                            f"{tc.name} -> {'ERROR' if tr.is_error else 'ok'}",
+                            detail=debug_log.preview(tr.content),
+                        )
                         tool_results.append(tr)
                         messages.append(
                             {
@@ -248,6 +260,11 @@ class TaskController:
                 messages.append({"role": "user", "content": _TRUNCATION_WARNING})
 
         patch = "" if container_lost else self._export_patch(session, tools)
+        debug_log.emit(
+            "TASK",
+            f"Finished {task.instance_id}: stop_reason={stop_reason.value} "
+            f"steps={tracker.steps_used} patch_bytes={len(patch)}",
+        )
         return TaskResult(
             instance_id=task.instance_id,
             stop_reason=stop_reason,

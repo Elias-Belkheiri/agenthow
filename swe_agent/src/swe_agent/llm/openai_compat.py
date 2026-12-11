@@ -11,6 +11,7 @@ from typing import Any
 
 import httpx
 
+from swe_agent import debug_log
 from swe_agent.llm.protocol import LLMResponse
 from swe_agent.models import (
     ContextLengthExceededError,
@@ -143,6 +144,10 @@ class OpenAICompatClient:
 
         while True:
             key = self._acquire_key_with_wait()
+            debug_log.emit(
+                "LLM_REQ",
+                f"POST {url} model={self._model} msgs={len(messages)} attempt={retries + 1}",
+            )
             try:
                 response = self._client.post(
                     url,
@@ -162,12 +167,22 @@ class OpenAICompatClient:
             status = response.status_code
             if status == 200:
                 latency_ms = max(0.0, (self._clock() - start_time) * 1000.0)
-                return self._parse_success(
+                parsed = self._parse_success(
                     response,
                     messages=messages,
                     latency_ms=latency_ms,
                     retries=retries,
                 )
+                tools_str = ", ".join(tc.name for tc in parsed.tool_calls) or "text-only"
+                detail = debug_log.preview(parsed.content) if parsed.content else None
+                debug_log.emit(
+                    "LLM_RES",
+                    f"200 OK ({latency_ms / 1000:.2f}s) finish={parsed.finish_reason} "
+                    f"in={parsed.input_tokens} out={parsed.output_tokens} "
+                    f"reason={parsed.reasoning_tokens} retries={retries} calls=[{tools_str}]",
+                    detail=detail,
+                )
+                return parsed
 
             err_msg = self._extract_error_message(response)
 
@@ -180,6 +195,10 @@ class OpenAICompatClient:
                 retry_after = self._parse_retry_after(
                     response.headers.get("retry-after"),
                     attempt=retries,
+                )
+                debug_log.emit(
+                    "LLM_WARN",
+                    f"HTTP 429 rate-limit (retry_after={retry_after:.1f}s, attempt={retries + 1})",
                 )
                 self._key_pool.mark_cooldown(key, self._clock() + retry_after)
                 if retries >= self._max_retries:
@@ -203,7 +222,9 @@ class OpenAICompatClient:
                     raise ProviderUnavailableError(
                         self._sanitize(f"HTTP {status}: {err_msg}")
                     )
-                self._sleep(self._backoff_delay(retries))
+                delay = self._backoff_delay(retries)
+                debug_log.emit("LLM_WARN", f"HTTP {status} transient error; retrying in {delay:.1f}s")
+                self._sleep(delay)
                 retries += 1
                 continue
 
