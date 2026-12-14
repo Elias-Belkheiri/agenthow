@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import sys
 
+_ENABLED = False
 _RESET = "\033[0m"
 _BOLD = "\033[1m"
 _DIM = "\033[2m"
@@ -39,8 +40,16 @@ def preview(text: str, limit: int = 180) -> str:
     return collapsed[: limit - 3] + "..."
 
 
+def set_enabled(enabled: bool) -> None:
+    """Enable or disable debug lifecycle logging."""
+    global _ENABLED
+    _ENABLED = enabled
+
+
 def emit(stage: str, message: str, *, detail: str | None = None) -> None:
-    """Print a color-coded lifecycle event to stderr."""
+    """Print a color-coded lifecycle event to stderr when enabled."""
+    if not _ENABLED:
+        return
     if _use_color():
         color = _STAGE_COLORS.get(stage, "\033[37m")
         tag = f"{_BOLD}{color}[{stage:<8}]{_RESET}"

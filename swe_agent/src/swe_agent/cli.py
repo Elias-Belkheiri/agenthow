@@ -12,6 +12,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from swe_agent import debug_log
 from swe_agent.controller import TaskController
 from swe_agent.dataset import load_tasks
 from swe_agent.evaluator import SweEvaluator
@@ -130,11 +131,21 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help=f"Max context tokens per request (default: {_DEFAULT_MAX_CONTEXT_TOKENS})",
     )
+    run_p.add_argument(
+        "--verbose",
+        action="store_true",
+        help="Print color-coded lifecycle logs to stderr",
+    )
 
     eval_p = subparsers.add_parser("eval", help="Re-evaluate saved patches for a run")
     eval_p.add_argument("--run-id", required=True, help="Run identifier")
     eval_p.add_argument("--instance", default=None, help="Optional single instance ID")
     eval_p.add_argument("--runs-dir", type=Path, default=Path("runs"), help="Runs output directory")
+    eval_p.add_argument(
+        "--verbose",
+        action="store_true",
+        help="Print color-coded lifecycle logs to stderr",
+    )
 
     cleanup_p = subparsers.add_parser("cleanup", help="Remove lingering swe-agent containers")
     cleanup_p.add_argument("--run-id", default=None, help="Optional run ID filter")
@@ -296,6 +307,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Entry point for the swe-agent CLI."""
     parser = _build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
+    debug_log.set_enabled(bool(getattr(args, "verbose", False)))
     try:
         if args.command == "run":
             return _cmd_run(args)
