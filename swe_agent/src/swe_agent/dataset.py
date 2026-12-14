@@ -56,9 +56,17 @@ def load_tasks(
 
     debug_log.emit("DATASET", f"Loading {dataset_name} ({split})")
     if loader is None:
-        from datasets import load_dataset
+        from datasets import DownloadConfig, load_dataset
 
-        dataset_rows = load_dataset(dataset_name, split=split)
+        try:
+            dataset_rows = load_dataset(dataset_name, split=split)
+        except OSError:
+            debug_log.emit("DATASET", "HF Hub unreachable, retrying from local cache")
+            dataset_rows = load_dataset(
+                dataset_name,
+                split=split,
+                download_config=DownloadConfig(local_files_only=True),
+            )
     else:
         dataset_rows = loader(dataset_name, split=split)
 

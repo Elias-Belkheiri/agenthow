@@ -156,6 +156,7 @@ class TaskController:
         ]
 
         consecutive_no_tool = 0
+        has_edited = False
         stop_reason: StopReason = StopReason.FINISHED
         finish_summary: str | None = None
         error: str | None = None
@@ -209,6 +210,8 @@ class TaskController:
                             detail=debug_log.preview(tr.content),
                         )
                         tool_results.append(tr)
+                        if tc.name in ("edit_file", "write_file") and not tr.is_error:
+                            has_edited = True
                         messages.append(
                             {
                                 "role": "tool",
@@ -219,6 +222,18 @@ class TaskController:
                         if tr.finished:
                             finished = True
                             finish_summary = tr.finish_summary
+                    if tool_results and not finished:
+                        step = tracker.steps_used
+                        max_steps = self._budget.max_steps
+                        remaining = max_steps - step
+                        if not has_edited and step >= max(1, max_steps // 2) and remaining > 0:
+                            footer = (
+                                f"\n[Step {step}/{max_steps} — {remaining} remaining; "
+                                "no edits made yet — apply a minimal fix and run tests]"
+                            )
+                        else:
+                            footer = f"\n[Step {step}/{max_steps} — {remaining} remaining]"
+                        messages[-1]["content"] = f"{messages[-1]['content']}{footer}"
                 except ContainerLostError as exc:
                     container_lost = True
                     stop_reason = StopReason.CONTAINER_LOST

@@ -250,6 +250,28 @@ def test_load_tasks_filters_by_instance_ids_repo_and_limit() -> None:
     ]
 
 
+def test_load_tasks_falls_back_to_local_cache_on_os_error() -> None:
+    rows = _sample_rows()[:1]
+    fake_cfg = object()
+
+    with (
+        patch("datasets.DownloadConfig", return_value=fake_cfg) as mock_cfg,
+        patch("datasets.load_dataset", side_effect=[OSError("offline"), rows]) as mock_ld,
+        patch("swe_agent.dataset.debug_log.emit") as mock_emit,
+    ):
+        tasks = load_tasks()
+
+    assert len(tasks) == 1
+    assert tasks[0].instance_id == "pallets__flask-4045"
+    mock_cfg.assert_called_once_with(local_files_only=True)
+    assert mock_ld.call_count == 2
+    assert mock_ld.call_args_list[0].args == ("SWE-bench/SWE-bench_Verified",)
+    assert mock_ld.call_args_list[0].kwargs == {"split": "test"}
+    assert mock_ld.call_args_list[1].args == ("SWE-bench/SWE-bench_Verified",)
+    assert mock_ld.call_args_list[1].kwargs == {"split": "test", "download_config": fake_cfg}
+    mock_emit.assert_any_call("DATASET", "HF Hub unreachable, retrying from local cache")
+
+
 # ---------------------------------------------------------------------------
 # Patch file extraction, command builder, and log parser tests
 # ---------------------------------------------------------------------------

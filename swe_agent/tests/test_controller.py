@@ -533,3 +533,72 @@ def test_budget_time_stops_and_exports_patch() -> None:
     assert result.steps_used == 1
     assert result.patch == "diff --git a/t.py b/t.py\n+time\n"
     assert session.closed is True
+
+
+def test_step_budget_cue_and_post_half_no_edit_nudge(tmp_path: Path) -> None:
+    trace_path = tmp_path / "budget_cue.jsonl"
+    session = FakeContainerSession()
+    runtime = FakeContainerRuntime(session)
+    llm = FakeLLMClient(
+        [
+            LLMResponse(
+                content="",
+                tool_calls=(ToolCall(id="c1", name="read_file", arguments_json='{"path": "a.py"}'),),
+                input_tokens=10,
+                output_tokens=5,
+            ),
+            LLMResponse(
+                content="",
+                tool_calls=(ToolCall(id="c2", name="bash", arguments_json='{"command": "pytest"}'),),
+                input_tokens=10,
+                output_tokens=5,
+            ),
+            LLMResponse(
+                content="",
+                tool_calls=(
+                    ToolCall(
+                        id="c3",
+                        name="edit_file",
+                        arguments_json='{"path": "a.py", "old_str": "x", "new_str": "y"}',
+                    ),
+                ),
+                input_tokens=10,
+                output_tokens=5,
+            ),
+            LLMResponse(
+                content="",
+                tool_calls=(ToolCall(id="c4", name="finish", arguments_json='{"summary": "done"}'),),
+                input_tokens=10,
+                output_tokens=5,
+            ),
+        ]
+    )
+    budget = BudgetConfig(max_steps=4)
+    result = TaskController(llm, runtime, budget=budget).solve(
+        _sample_task(), run_id="run-cue", trace_path=trace_path
+    )
+    assert result.stop_reason == StopReason.FINISHED
+    assert result.steps_used == 4
+
+    # Step 2 LLM call sees Step 1/4 tool message (before 50% threshold -> no edit nudge)
+    step2_tool_msgs = [m for m in llm.calls[1]["messages"] if m["role"] == "tool"]
+    assert step2_tool_msgs[-1]["content"].endswith("\n[Step 1/4 — 3 remaining]")
+    assert "no edits made yet" not in step2_tool_msgs[-1]["content"]
+
+    # Step 3 LLM call sees Step 2/4 tool message (at 50% threshold and no edits -> nudge)
+    step3_tool_msgs = [m for m in llm.calls[2]["messages"] if m["role"] == "tool"]
+    assert step3_tool_msgs[-1]["content"].endswith(
+        "\n[Step 2/4 — 2 remaining; no edits made yet — apply a minimal fix and run tests]"
+    )
+
+    # Step 4 LLM call sees Step 3/4 tool message (edit succeeded -> no nudge)
+    step4_tool_msgs = [m for m in llm.calls[3]["messages"] if m["role"] == "tool"]
+    assert step4_tool_msgs[-1]["content"].endswith("\n[Step 3/4 — 1 remaining]")
+    assert "no edits made yet" not in step4_tool_msgs[-1]["content"]
+
+    # Trace tool_results remain clean without budget footer
+    records = _read_trace(trace_path)
+    assert len(records) == 4
+    for rec in records:
+        for tr in rec.tool_results:
+            assert "[Step " not in tr.content

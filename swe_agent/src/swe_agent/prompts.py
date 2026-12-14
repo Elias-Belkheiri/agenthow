@@ -12,6 +12,7 @@ Workflow:
 2. Locate the root cause and the exact tests that cover it.
 3. Make minimal, surgical edits using `edit_file` (use `write_file` only when creating new files).
 4. Verify your fix: run the relevant test suite with `bash` and inspect `git diff` before calling `finish(summary)`.
+- Once you understand the root cause, make a minimal edit and run the existing module tests rather than exhaustively exploring unrelated files.
 
 Environment notes:
 - Each `bash` call is stateless: it starts in `/testbed` with the `testbed` conda environment active.
