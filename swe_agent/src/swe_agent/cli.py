@@ -18,6 +18,7 @@ from swe_agent.benchmark import (
     render_benchmark_report,
     summarize_model_run,
 )
+from swe_agent.chat import ChatSession, terminal_approval_handler
 from swe_agent.controller import TaskController
 from swe_agent.dataset import load_tasks
 from swe_agent.evaluator import SweEvaluator
@@ -31,10 +32,16 @@ from swe_agent.runner import (
     write_text_atomic,
 )
 from swe_agent.runtime.docker_runtime import DockerRuntime
+from swe_agent.runtime.seatbelt import SeatbeltRunner, SeatbeltUnavailableError
+from swe_agent.tools.local_tools import LocalSeatbeltToolExecutor
 
 _DEFAULT_BASE_URL = "https://api.openai.com/v1"
+_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
 _DEFAULT_MAX_STEPS = 30
 _DEFAULT_MAX_CONTEXT_TOKENS = 64_000
+_DEFAULT_CHAT_MODEL = "gemini-3.5-flash"
+_DEFAULT_CHAT_MAX_CONTEXT_TOKENS = 32_000
+_DEFAULT_CHAT_MAX_STEPS_PER_TURN = 20
 
 
 def _load_dotenv() -> None:
@@ -176,6 +183,52 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Only regenerate report from existing run artifacts without running models",
     )
     bench_p.add_argument(
+        "--verbose",
+        action="store_true",
+        help="Print color-coded lifecycle logs to stderr",
+    )
+
+    chat_p = subparsers.add_parser(
+        "chat",
+        help="Start an interactive coding session on a local project",
+    )
+    chat_p.add_argument(
+        "--workspace",
+        type=Path,
+        default=Path.cwd(),
+        help="Workspace root directory (default: current directory)",
+    )
+    chat_p.add_argument(
+        "--model",
+        default=None,
+        help=f"Model name (defaults to {_DEFAULT_CHAT_MODEL} when using Gemini)",
+    )
+    chat_p.add_argument(
+        "--base-url",
+        default=None,
+        help=(
+            f"OpenAI-compatible API base URL (default: {_DEFAULT_BASE_URL}, "
+            "or Gemini when only GEMINI_API_KEY/GOOGLE_API_KEY is set)"
+        ),
+    )
+    chat_p.add_argument(
+        "--max-context-tokens",
+        type=int,
+        default=_DEFAULT_CHAT_MAX_CONTEXT_TOKENS,
+        help=f"Max context tokens per request (default: {_DEFAULT_CHAT_MAX_CONTEXT_TOKENS})",
+    )
+    chat_p.add_argument(
+        "--max-steps-per-turn",
+        type=int,
+        default=_DEFAULT_CHAT_MAX_STEPS_PER_TURN,
+        help=f"Max tool steps per user turn (default: {_DEFAULT_CHAT_MAX_STEPS_PER_TURN})",
+    )
+    chat_p.add_argument(
+        "--allow-network",
+        action="store_true",
+        help="Allow outbound network access inside Seatbelt-sandboxed bash commands",
+    )
+    chat_p.add_argument(
         "--verbose",
         action="store_true",
         help="Print color-coded lifecycle logs to stderr",
@@ -400,6 +453,71 @@ def _cmd_benchmark(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_chat(args: argparse.Namespace) -> int:
+    _load_dotenv()
+
+    if args.base_url:
+        base_url = args.base_url
+    elif (
+        not os.environ.get("SWE_AGENT_API_KEYS", "").strip()
+        and not os.environ.get("OPENAI_API_KEY", "").strip()
+        and (
+            os.environ.get("GEMINI_API_KEY", "").strip()
+            or os.environ.get("GOOGLE_API_KEY", "").strip()
+        )
+    ):
+        base_url = _GEMINI_BASE_URL
+    else:
+        base_url = _DEFAULT_BASE_URL
+
+    api_keys = _resolve_api_keys(base_url)
+    if not api_keys:
+        print(
+            "Error: No API key found. Set SWE_AGENT_API_KEYS, OPENAI_API_KEY, "
+            "OPENROUTER_API_KEY, GROQ_API_KEY, or GEMINI_API_KEY.",
+            file=sys.stderr,
+        )
+        return 1
+
+    model = args.model
+    if not model:
+        if "generativelanguage.googleapis.com" in base_url.lower():
+            model = _DEFAULT_CHAT_MODEL
+        else:
+            print("Error: --model is required.", file=sys.stderr)
+            return 1
+
+    workspace = Path(args.workspace).resolve()
+    budget = BudgetConfig(
+        max_steps=args.max_steps_per_turn,
+        max_context_tokens=args.max_context_tokens,
+    )
+    try:
+        seatbelt = SeatbeltRunner(workspace, allow_network=args.allow_network)
+    except SeatbeltUnavailableError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    executor = LocalSeatbeltToolExecutor(
+        workspace,
+        seatbelt,
+        terminal_approval_handler,
+        budget=budget,
+    )
+    llm = OpenAICompatClient(base_url, model, api_keys)
+    try:
+        session = ChatSession(
+            llm,
+            executor,
+            workspace,
+            budget=budget,
+            max_steps_per_turn=args.max_steps_per_turn,
+        )
+        return session.run_repl()
+    finally:
+        llm.close()
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Entry point for the swe-agent CLI."""
     parser = _build_parser()
@@ -414,6 +532,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _cmd_cleanup(args)
         if args.command == "benchmark":
             return _cmd_benchmark(args)
+        if args.command == "chat":
+            return _cmd_chat(args)
     except (SweAgentError, ValueError, OSError, ValidationError, json.JSONDecodeError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1

@@ -123,3 +123,50 @@ PYTHONPATH=src .venv/bin/python -m pytest -m "not docker" -q
 # Real Docker integration suite (requires running Docker daemon): 3 passed
 PYTHONPATH=src .venv/bin/python -m pytest -m docker -v
 ```
+
+---
+
+## 4. Interactive Chat (`swe-agent chat`)
+
+`swe-agent chat` runs an interactive multi-turn terminal REPL against a local workspace (no Docker required), backed by `ChatSession` ([`chat.py`](src/swe_agent/chat.py)), `LocalSeatbeltToolExecutor` ([`tools/local_tools.py`](src/swe_agent/tools/local_tools.py)), and `SeatbeltRunner` ([`runtime/seatbelt.py`](src/swe_agent/runtime/seatbelt.py)).
+
+### Usage
+```bash
+cd swe_agent
+
+# Start an interactive session (auto-selects Gemini URL + gemini-3.5-flash when only GEMINI_API_KEY/GOOGLE_API_KEY is set)
+PYTHONPATH=src .venv/bin/python -m swe_agent.cli chat --workspace /path/to/project
+
+# Explicit provider, model, network, and budget flags
+PYTHONPATH=src .venv/bin/python -m swe_agent.cli chat \
+  --workspace /path/to/project \
+  --base-url https://generativelanguage.googleapis.com/v1beta/openai \
+  --model gemini-3.5-flash \
+  --max-context-tokens 32000 \
+  --max-steps-per-turn 20 \
+  --allow-network \
+  --verbose
+```
+
+### Seatbelt Confinement (Fail-Closed)
+- **Bash sandboxing:** Every `bash` tool call runs inside macOS `/usr/bin/sandbox-exec` (`SeatbeltRunner`). If `sandbox-exec` or `--workspace` is missing, `swe-agent chat` exits with an error rather than falling back to unsandboxed execution.
+- **Filesystem & secrets:** Writes are confined to `--workspace` (and a safe per-user `TMPDIR` when it does not enclose the workspace). Sensitive home directories (`~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gh`, `~/Library/Keychains`) are denied read/write access.
+- **Network:** Outbound network access in `bash` is **blocked by default** (`(deny network*)`); pass `--allow-network` to enable it.
+- **Path-confined file tools:** `read_file`, `edit_file`, `write_file`, `glob_files`, and `grep_search` resolve symlinks and reject paths escaping `--workspace`.
+
+### Approval Model & Undo
+- **Read/search tools** (`read_file`, `glob_files`, `grep_search`) execute without prompting.
+- **Mutating file tools** (`edit_file`, `write_file`) show a colored unified diff and prompt `Approve? [y=yes / n=no / a=allow all edits this session]`. Selecting `a` auto-approves subsequent file edits for the rest of the session and pushes snapshots onto an in-memory undo stack (`/undo`).
+- **Shell commands** (`bash`) render the exact command in a box and **always** require per-command `[y/n]` approval (never auto-approved by `a`).
+
+### Slash Commands
+| Command | Description |
+| :--- | :--- |
+| `/help` | Show available slash commands |
+| `/status` | Show workspace, model, turns/steps, token usage, context %, approval mode, and undo depth |
+| `/diff` | Show uncommitted `git diff` in `--workspace` |
+| `/undo` | Revert the last file edit or creation made by the agent |
+| `/compact` | Mask older tool outputs to free context space |
+| `/model [name]` | Show or switch the active model without clearing conversation history |
+| `/clear` | Reset conversation history back to the system prompt |
+| `/exit`, `/quit` | Exit the interactive session (also `Ctrl-D`) |
