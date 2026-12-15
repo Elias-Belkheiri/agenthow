@@ -118,6 +118,18 @@ class OpenAICompatClient:
         self._rng = rng
         self._client = httpx.Client(transport=transport)
 
+    @property
+    def model(self) -> str:
+        """Return the active model identifier."""
+        return self._model
+
+    @model.setter
+    def model(self, value: str) -> None:
+        """Update the active model identifier, rejecting empty values."""
+        if not value.strip():
+            raise ValueError("model must be non-empty")
+        self._model = value.strip()
+
     def close(self) -> None:
         """Close the underlying HTTPX client."""
         self._client.close()

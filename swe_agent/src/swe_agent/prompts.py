@@ -1,8 +1,14 @@
-"""System and user prompt builders for the SWE-bench coding agent."""
+"""System and user prompt builders for the SWE-bench and interactive coding agents."""
 
 from __future__ import annotations
 
+import subprocess
+from pathlib import Path
+
 from swe_agent.models import TaskSpec
+
+_IGNORED_WORKSPACE_ENTRIES = frozenset({".git", ".venv", "__pycache__", "node_modules"})
+_MAX_TOP_LEVEL_ENTRIES = 30
 
 SYSTEM_PROMPT = """\
 You are an expert software engineer resolving a bug or feature request in a repository inside `/testbed`.
@@ -33,3 +39,84 @@ def build_user_prompt(task: TaskSpec) -> str:
     if task.hints_text.strip():
         parts.extend(["", "Hints:", task.hints_text.strip()])
     return "\n".join(parts)
+
+
+INTERACTIVE_SYSTEM_PROMPT = """\
+You are an expert software engineer working interactively with the user on a local project.
+
+Available tools:
+- `read_file`: read file contents or targeted line ranges.
+- `grep_search`: search for text or regex patterns across the workspace.
+- `find_files`: locate files by glob pattern.
+- `edit_file`: make surgical search-and-replace edits to existing files.
+- `write_file`: create new files or overwrite files when needed.
+- `bash`: run shell commands, tests, linters, or git commands in the workspace.
+
+Guidelines:
+- Inspect relevant files with `find_files`, `grep_search`, and `read_file` before making changes.
+- Make minimal, surgical edits using `edit_file` (use `write_file` primarily for new files).
+- Verify changes by running relevant tests or checks with `bash` when appropriate.
+- Do not guess or fabricate file contents, command outputs, or test results.
+- There is no `finish` tool: when your work is complete, or when you need clarification from the user, respond directly in plain text.
+"""
+
+
+def _run_git_info(workspace_root: Path, args: list[str]) -> str:
+    """Run a short-timeout read-only git command, returning stripped stdout or empty string."""
+    try:
+        proc = subprocess.run(
+            ["git", *args],
+            cwd=workspace_root,
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    if proc.returncode != 0:
+        return ""
+    return proc.stdout.strip()
+
+
+def build_workspace_context(workspace_root: Path) -> str:
+    """Build a concise snapshot of the workspace layout and git status."""
+    lines = [f"Workspace root: {workspace_root}"]
+
+    try:
+        entries = sorted(
+            (
+                entry
+                for entry in workspace_root.iterdir()
+                if entry.name not in _IGNORED_WORKSPACE_ENTRIES
+            ),
+            key=lambda p: (not p.is_dir(), p.name.lower()),
+        )
+    except OSError:
+        entries = []
+
+    if entries:
+        shown = entries[:_MAX_TOP_LEVEL_ENTRIES]
+        formatted = [f"{entry.name}/" if entry.is_dir() else entry.name for entry in shown]
+        if len(entries) > _MAX_TOP_LEVEL_ENTRIES:
+            formatted.append(f"... (+{len(entries) - _MAX_TOP_LEVEL_ENTRIES} more)")
+        lines.append("Top-level entries: " + ", ".join(formatted))
+
+    if (workspace_root / ".git").exists():
+        branch = _run_git_info(workspace_root, ["rev-parse", "--abbrev-ref", "HEAD"])
+        if branch:
+            lines.append(f"Git branch: {branch}")
+        status = _run_git_info(workspace_root, ["status", "--short"])
+        if status:
+            status_lines = status.splitlines()[:20]
+            lines.append("Git status:\n" + "\n".join(status_lines))
+        else:
+            lines.append("Git status: clean")
+
+    return "\n".join(lines)
+
+
+def build_interactive_system_prompt(workspace_root: Path) -> str:
+    """Combine the interactive system prompt with the current workspace snapshot."""
+    context = build_workspace_context(workspace_root)
+    return f"{INTERACTIVE_SYSTEM_PROMPT.rstrip()}\n\n{context}\n"
