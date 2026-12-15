@@ -1,0 +1,68 @@
+{
+  "tasks": [
+    "sympy__sympy-14711",
+    "sympy__sympy-13480",
+    "pydata__xarray-4629"
+  ],
+  "task_selection_rationale": "Selected 3 <15 min fix SWE-bench Verified tasks across two repositories (sympy/sympy and pydata/xarray) to test both SymPy bin/test and pytest evaluation pipelines.",
+  "models": [
+    {
+      "id": "gemini-3.5-flash-32k",
+      "label": "Gemini 3.5 Flash (32k)",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "model": "gemini-3.5-flash",
+      "max_steps": 30,
+      "max_context_tokens": 32000,
+      "enabled": true,
+      "run_id": "canary-batch-1",
+      "notes": "Baseline Gemini 3.5 Flash with 32k context compaction threshold."
+    },
+    {
+      "id": "gemini-3.5-flash-16k",
+      "label": "Gemini 3.5 Flash (16k ablation)",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "model": "gemini-3.5-flash",
+      "max_steps": 30,
+      "max_context_tokens": 16000,
+      "enabled": true,
+      "notes": "Ablation: tighter 16k context compaction threshold (compacts at ~12k tokens)."
+    },
+    {
+      "id": "gemini-2.5-flash",
+      "label": "Gemini 2.5 Flash",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "model": "gemini-2.5-flash",
+      "max_steps": 30,
+      "max_context_tokens": 32000,
+      "enabled": false,
+      "notes": "Enable when ready to compare against Gemini 2.5 Flash."
+    },
+    {
+      "id": "groq-llama-3.3-70b",
+      "label": "Llama 3.3 70B (Groq)",
+      "base_url": "https://api.groq.com/openai/v1",
+      "model": "llama-3.3-70b-versatile",
+      "max_steps": 30,
+      "max_context_tokens": 32000,
+      "enabled": false,
+      "notes": "Enable when multi-key Groq or higher TPM tier is configured."
+    },
+    {
+      "id": "openrouter-qwen3-coder",
+      "label": "Qwen3 Coder (OpenRouter)",
+      "base_url": "https://openrouter.ai/api/v1",
+      "model": "qwen/qwen3-coder:free",
+      "max_steps": 30,
+      "max_context_tokens": 32000,
+      "enabled": false,
+      "notes": "Enable when OPENROUTER_API_KEY is configured."
+    }
+  ],
+  "ablations": [
+    {
+      "baseline_id": "gemini-3.5-flash-32k",
+      "variant_id": "gemini-3.5-flash-16k",
+      "description": "Context window compaction threshold: 32k (baseline) vs 16k (tighter masking)"
+    }
+  ]
+}

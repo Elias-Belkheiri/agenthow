@@ -13,6 +13,11 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from swe_agent import debug_log
+from swe_agent.benchmark import (
+    BenchmarkConfig,
+    render_benchmark_report,
+    summarize_model_run,
+)
 from swe_agent.controller import TaskController
 from swe_agent.dataset import load_tasks
 from swe_agent.evaluator import SweEvaluator
@@ -20,6 +25,7 @@ from swe_agent.llm.openai_compat import OpenAICompatClient
 from swe_agent.models import BudgetConfig, StepRecord, SweAgentError, TaskSpec
 from swe_agent.runner import (
     BatchRunner,
+    TaskStatus,
     read_manifest,
     validate_safe_id,
     write_text_atomic,
@@ -149,6 +155,31 @@ def _build_parser() -> argparse.ArgumentParser:
 
     cleanup_p = subparsers.add_parser("cleanup", help="Remove lingering swe-agent containers")
     cleanup_p.add_argument("--run-id", default=None, help="Optional run ID filter")
+
+    bench_p = subparsers.add_parser("benchmark", help="Run multi-model V.7 benchmark and generate report")
+    bench_p.add_argument(
+        "--config",
+        type=Path,
+        default=Path("benchmark_config.json"),
+        help="Path to benchmark configuration JSON",
+    )
+    bench_p.add_argument("--runs-dir", type=Path, default=Path("runs"), help="Runs output directory")
+    bench_p.add_argument(
+        "--output",
+        type=Path,
+        default=Path("BENCHMARK_REPORT.md"),
+        help="Output Markdown report path",
+    )
+    bench_p.add_argument(
+        "--report-only",
+        action="store_true",
+        help="Only regenerate report from existing run artifacts without running models",
+    )
+    bench_p.add_argument(
+        "--verbose",
+        action="store_true",
+        help="Print color-coded lifecycle logs to stderr",
+    )
 
     return parser
 
@@ -303,6 +334,72 @@ def _cmd_cleanup(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_benchmark(args: argparse.Namespace) -> int:
+    _load_dotenv()
+    config = BenchmarkConfig.model_validate_json(args.config.read_text(encoding="utf-8"))
+    for iid in config.tasks:
+        validate_safe_id(iid, "instance_id")
+
+    enabled_models = [m for m in config.models if m.enabled]
+    if not args.report_only:
+        pending_models = []
+        for entry in enabled_models:
+            run_id = entry.effective_run_id()
+            validate_safe_id(run_id, "run_id")
+            manifest_path = args.runs_dir / run_id / "manifest.json"
+            if manifest_path.is_file():
+                manifest = read_manifest(manifest_path)
+                if all(
+                    manifest.tasks.get(t) in (TaskStatus.DONE, TaskStatus.FAILED)
+                    for t in config.tasks
+                ):
+                    debug_log.emit("TASK", f"Skipping already-completed benchmark run: {run_id}")
+                    continue
+            pending_models.append((entry, manifest_path.is_file()))
+
+        if pending_models:
+            tasks = load_tasks(instance_ids=config.tasks)
+            runtime = DockerRuntime()
+            evaluator = SweEvaluator(runtime)
+            for entry, has_manifest in pending_models:
+                api_keys = _resolve_api_keys(entry.base_url)
+                if not api_keys:
+                    raise ValueError(
+                        f"No API key found for model '{entry.id}' ({entry.base_url})."
+                    )
+                budget = BudgetConfig(
+                    max_steps=entry.max_steps,
+                    max_context_tokens=entry.max_context_tokens,
+                )
+                llm = OpenAICompatClient(entry.base_url, entry.model, api_keys)
+                runner: BatchRunner | None = None
+                try:
+                    controller = TaskController(
+                        llm,
+                        runtime,
+                        budget,
+                        cancelled=lambda: runner.is_cancelled if runner is not None else False,
+                    )
+                    runner = BatchRunner(controller, evaluator, runtime, runs_dir=args.runs_dir)
+                    runner.run(
+                        tasks,
+                        run_id=entry.effective_run_id(),
+                        model=entry.model,
+                        base_url=entry.base_url,
+                        budget=budget,
+                        resume=has_manifest,
+                    )
+                finally:
+                    llm.close()
+
+    summaries = [summarize_model_run(m, config.tasks, args.runs_dir) for m in enabled_models]
+    report = render_benchmark_report(config, summaries)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    write_text_atomic(args.output, report)
+    print(f"Wrote {args.output} ({len(summaries)} model(s), {len(config.tasks)} task(s))")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Entry point for the swe-agent CLI."""
     parser = _build_parser()
@@ -315,6 +412,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _cmd_eval(args)
         if args.command == "cleanup":
             return _cmd_cleanup(args)
+        if args.command == "benchmark":
+            return _cmd_benchmark(args)
     except (SweAgentError, ValueError, OSError, ValidationError, json.JSONDecodeError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
