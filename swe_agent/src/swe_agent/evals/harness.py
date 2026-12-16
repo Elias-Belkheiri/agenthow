@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import concurrent.futures
 import json
 import subprocess
 import tempfile
@@ -313,22 +314,43 @@ class EvalHarness:
         model: str,
         base_url: str = "",
         k_trials: int = 1,
+        max_workers: int = 1,
         suite_filter: str = "all",
         output_dir: Path | None = None,
     ) -> EvalRunSummary:
         """Run all selected tasks for k_trials each and optionally persist artifacts."""
         if k_trials < 1:
             raise ValueError(f"k_trials must be >= 1, got {k_trials}")
+        if max_workers < 1:
+            raise ValueError(f"max_workers must be >= 1, got {max_workers}")
+
+        jobs: list[tuple[int, int, EvalTaskSpec]] = [
+            (task_idx, trial_idx, task)
+            for task_idx, task in enumerate(tasks)
+            for trial_idx in range(k_trials)
+        ]
+
+        results_by_key: dict[tuple[int, int], TrialResult] = {}
+        if max_workers == 1 or len(jobs) <= 1:
+            for task_idx, trial_idx, task in jobs:
+                results_by_key[(task_idx, trial_idx)] = run_trial(
+                    task, llm_factory, trial_index=trial_idx
+                )
+        else:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
+                future_map = {
+                    pool.submit(run_trial, task, llm_factory, trial_idx): (task_idx, trial_idx)
+                    for task_idx, trial_idx, task in jobs
+                }
+                for fut in concurrent.futures.as_completed(future_map):
+                    key = future_map[fut]
+                    results_by_key[key] = fut.result()
 
         all_trials: list[TrialResult] = []
         task_aggs: list[TaskAggregateMetrics] = []
-
-        for task in tasks:
-            task_trials: list[TrialResult] = []
-            for trial_idx in range(k_trials):
-                trial = run_trial(task, llm_factory, trial_index=trial_idx)
-                task_trials.append(trial)
-                all_trials.append(trial)
+        for task_idx, task in enumerate(tasks):
+            task_trials = [results_by_key[(task_idx, trial_idx)] for trial_idx in range(k_trials)]
+            all_trials.extend(task_trials)
             task_aggs.append(aggregate_task_trials(task, task_trials, k=k_trials))
 
         n_tasks = len(task_aggs)
@@ -379,6 +401,7 @@ class EvalHarness:
         self,
         tasks: Sequence[EvalTaskSpec],
         *,
+        max_workers: int = 1,
         output_dir: Path | None = None,
     ) -> tuple[EvalRunSummary, EvalRunSummary, list[str]]:
         """Run the auditing verification pipeline: Dummy (0% pass) + Oracle (100% pass)."""
@@ -389,6 +412,7 @@ class EvalHarness:
             mode="dummy",
             model="dummy-noop",
             k_trials=1,
+            max_workers=max_workers,
             output_dir=output_dir,
         )
         oracle_summary = self.run_suite(
@@ -398,6 +422,7 @@ class EvalHarness:
             mode="oracle",
             model="oracle-reference",
             k_trials=1,
+            max_workers=max_workers,
             output_dir=output_dir,
         )
 

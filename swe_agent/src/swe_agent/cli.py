@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import sys
+import threading
 from collections.abc import Sequence
 from datetime import datetime, timezone
 from pathlib import Path
@@ -270,6 +271,12 @@ def _build_parser() -> argparse.ArgumentParser:
         type=int,
         default=1,
         help="Number of independent trials per task for pass@k / pass^k / Avg@k (default: 1)",
+    )
+    eval_suite_p.add_argument(
+        "--workers",
+        type=int,
+        default=6,
+        help="Number of parallel worker threads for trial execution (default: 6)",
     )
     eval_suite_p.add_argument(
         "--model",
@@ -602,11 +609,16 @@ def _cmd_eval_suite(args: argparse.Namespace) -> int:
     if args.trials < 1:
         print("Error: --trials must be >= 1.", file=sys.stderr)
         return 1
+    if args.workers < 1:
+        print("Error: --workers must be >= 1.", file=sys.stderr)
+        return 1
 
     harness = EvalHarness()
 
     if args.mode == "verify":
-        dummy_sum, oracle_sum, errors = harness.verify_suite(tasks, output_dir=args.output_dir)
+        dummy_sum, oracle_sum, errors = harness.verify_suite(
+            tasks, max_workers=args.workers, output_dir=args.output_dir
+        )
         print(
             f"Dummy sanity check:  {dummy_sum.overall_avg_at_k * 100:.1f}% "
             f"(expected 0.0%, {dummy_sum.n_tasks} tasks)"
@@ -633,6 +645,7 @@ def _cmd_eval_suite(args: argparse.Namespace) -> int:
             mode="dummy",
             model="dummy-noop",
             k_trials=args.trials,
+            max_workers=args.workers,
             suite_filter=args.suite,
             output_dir=args.output_dir,
         )
@@ -644,6 +657,7 @@ def _cmd_eval_suite(args: argparse.Namespace) -> int:
             mode="oracle",
             model="oracle-reference",
             k_trials=args.trials,
+            max_workers=args.workers,
             suite_filter=args.suite,
             output_dir=args.output_dir,
         )
@@ -679,21 +693,35 @@ def _cmd_eval_suite(args: argparse.Namespace) -> int:
                 print("Error: --model is required.", file=sys.stderr)
                 return 1
 
-        llm = OpenAICompatClient(base_url, model, api_keys)
+        thread_local = threading.local()
+        clients: list[OpenAICompatClient] = []
+        clients_lock = threading.Lock()
+
+        def _get_thread_client(_task: object) -> OpenAICompatClient:
+            client = getattr(thread_local, "client", None)
+            if client is None:
+                client = OpenAICompatClient(base_url, model, api_keys)
+                thread_local.client = client
+                with clients_lock:
+                    clients.append(client)
+            return client
+
         try:
             summary = harness.run_suite(
                 tasks,
-                lambda _t: llm,
+                _get_thread_client,
                 run_id=run_id,
                 mode="live",
                 model=model,
                 base_url=base_url,
                 k_trials=args.trials,
+                max_workers=args.workers,
                 suite_filter=args.suite,
                 output_dir=args.output_dir,
             )
         finally:
-            llm.close()
+            for client in clients:
+                client.close()
 
     k = summary.k_trials
     print(

@@ -215,6 +215,41 @@ class TestSuiteStructureAndVerification:
         parsed = json.loads((tmp_path / "flaky-3" / "summary.json").read_text(encoding="utf-8"))
         assert parsed["k_trials"] == 3
 
+    def test_parallel_workers_preserve_deterministic_order(self) -> None:
+        import threading
+
+        tasks = get_eval_tasks(
+            task_ids=[
+                "reg_coding_fix_off_by_one",
+                "reg_neg_no_tool_general_qa",
+                "reg_search_find_and_answer",
+            ]
+        )
+        seen_threads: set[int] = set()
+        lock = threading.Lock()
+
+        def _factory(task):
+            with lock:
+                seen_threads.add(threading.get_ident())
+            return OracleLLMClient(task.oracle)
+
+        harness = EvalHarness()
+        summary = harness.run_suite(
+            tasks,
+            _factory,
+            run_id="parallel-oracle",
+            mode="oracle",
+            model="oracle-reference",
+            k_trials=2,
+            max_workers=4,
+        )
+        assert summary.overall_avg_at_k == 1.0
+        assert [t.task_id for t in summary.tasks] == [t.id for t in tasks]
+        assert [(tr.task_id, tr.trial_index) for tr in summary.trials] == [
+            (t.id, i) for t in tasks for i in range(2)
+        ]
+        assert len(seen_threads) >= 2
+
 
 class TestEvalSuiteCLI:
     def test_cli_list_and_verify_subset(
