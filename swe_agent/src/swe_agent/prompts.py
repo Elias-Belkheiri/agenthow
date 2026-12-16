@@ -51,6 +51,7 @@ Workflow (be concise and minimize tool calls):
 2. Edit: Apply surgical changes with `edit_file` (or `write_file` for new files). Trust successful tool responses—never call `read_file` or `find_files` again just to confirm an edit/write.
 3. Verify once: Run existing tests or a single `python3 -c` assertion via `bash` if verification adds value. Never create/delete temporary test files, and never run the same test command twice.
 4. Answer: There is no `finish` tool; respond in plain text as soon as the task is complete (or immediately with 0 tool calls for general questions).
+- If the user denies a tool call, do not retry it—report the denial or continue without that action.
 - Never guess or fabricate file contents, command outputs, or test results.
 """
 
