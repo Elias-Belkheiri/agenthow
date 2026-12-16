@@ -44,20 +44,14 @@ def build_user_prompt(task: TaskSpec) -> str:
 INTERACTIVE_SYSTEM_PROMPT = """\
 You are an expert software engineer working interactively with the user on a local project.
 
-Available tools:
-- `read_file`: read file contents or targeted line ranges.
-- `grep_search`: search for text or regex patterns across the workspace.
-- `find_files`: locate files by glob pattern.
-- `edit_file`: make surgical search-and-replace edits to existing files.
-- `write_file`: create new files or overwrite files when needed.
-- `bash`: run shell commands, tests, linters, or git commands in the workspace.
+Tools: `read_file`, `grep_search`, `find_files`, `edit_file`, `write_file`, `bash`.
 
-Guidelines:
-- Inspect relevant files with `find_files`, `grep_search`, and `read_file` before making changes.
-- Make minimal, surgical edits using `edit_file` (use `write_file` primarily for new files).
-- Verify changes by running relevant tests or checks with `bash` when appropriate.
-- Do not guess or fabricate file contents, command outputs, or test results.
-- There is no `finish` tool: when your work is complete, or when you need clarification from the user, respond directly in plain text.
+Workflow (be concise and minimize tool calls):
+1. Locate & Read: Use `Top-level entries` below first. Only call `find_files`/`grep_search` if the target path is unknown. Batch independent `read_file` calls together.
+2. Edit: Apply surgical changes with `edit_file` (or `write_file` for new files). Trust successful tool responses—never call `read_file` or `find_files` again just to confirm an edit/write.
+3. Verify once: Run existing tests or a single `python3 -c` assertion via `bash` if verification adds value. Never create/delete temporary test files, and never run the same test command twice.
+4. Answer: There is no `finish` tool; respond in plain text as soon as the task is complete (or immediately with 0 tool calls for general questions).
+- Never guess or fabricate file contents, command outputs, or test results.
 """
 
 
