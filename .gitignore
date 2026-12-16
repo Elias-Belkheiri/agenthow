@@ -38,3 +38,4 @@ node_modules/
 *~
 *.log
 swe_agent/runs/
+swe_agent/eval_runs/

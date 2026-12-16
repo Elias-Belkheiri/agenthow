@@ -170,3 +170,34 @@ PYTHONPATH=src .venv/bin/python -m swe_agent.cli chat \
 | `/model [name]` | Show or switch the active model without clearing conversation history |
 | `/clear` | Reset conversation history back to the system prompt |
 | `/exit`, `/quit` | Exit the interactive session (also `Ctrl-D`) |
+
+---
+
+## 5. Local Agent Evaluation Suite (`swe-agent eval-suite`)
+
+An isolated, production-parity deterministic eval suite for `ChatSession` + `LocalSeatbeltToolExecutor` + `SeatbeltRunner` lives in [`swe_agent/src/swe_agent/evals/`](src/swe_agent/evals/).
+
+- **20 balanced tasks:** 12 **Regression** tasks (target ~100% CI gate) and 8 **Capability** tasks (harder multi-step / long-horizon tasks) covering coding fixes, search Q&A, negative restraint (should-not-act / no-tool / no-edit), Seatbelt security boundaries, multi-turn `/undo` & `/compact` state, and syntax recovery.
+- **Deterministic code-based graders:** hidden post-trial `pytest` suites (written only after the trial ends to prevent test tampering), file assertions, workspace SHA-256 unchanged checks, response assertions, tool-policy gates, and session-state checks.
+- **Non-determinism & tool metrics:** unbiased `pass@1`, `pass@k`, `pass^k`, and `Avg@k` estimators plus invocation accuracy, selection precision/recall, and JSON schema validity.
+- **Built-in verification pipeline:** `--mode verify` runs both a **Dummy (no-op) agent** (must score **0%**, proving no vacuous passes) and every task's **Oracle reference solution** through the real Seatbelt scaffold (must score **100%**).
+
+```bash
+cd swe_agent
+
+# List all 20 eval tasks (regression + capability)
+PYTHONPATH=src .venv/bin/python -m swe_agent.cli eval-suite --list
+
+# Verify eval integrity (Dummy 0% + Oracle 100%, no API key required)
+PYTHONPATH=src .venv/bin/python -m swe_agent.cli eval-suite --mode verify
+
+# Run the live agent across 3 independent trials per task for pass@3 / pass^3 / Avg@3
+PYTHONPATH=src .venv/bin/python -m swe_agent.cli eval-suite \
+  --mode live \
+  --model gemini-3.5-flash \
+  --trials 3 \
+  --suite all \
+  --run-id gemini-3.5-flash-k3
+```
+
+Artifacts are written under `swe_agent/eval_runs/<run_id>/`: `summary.json`, `report.md` (with failed-trial audit stubs), and per-trial `trials/<task_id>_t<idx>.json` transcripts.

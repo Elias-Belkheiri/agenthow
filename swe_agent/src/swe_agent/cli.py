@@ -21,6 +21,13 @@ from swe_agent.benchmark import (
 from swe_agent.chat import ChatSession, terminal_approval_handler
 from swe_agent.controller import TaskController
 from swe_agent.dataset import load_tasks
+from swe_agent.evals import (
+    DummyLLMClient,
+    EvalHarness,
+    OracleLLMClient,
+    get_eval_tasks,
+)
+from swe_agent.evals.models import SuiteType
 from swe_agent.evaluator import SweEvaluator
 from swe_agent.llm.openai_compat import OpenAICompatClient
 from swe_agent.models import BudgetConfig, StepRecord, SweAgentError, TaskSpec
@@ -229,6 +236,69 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Allow outbound network access inside Seatbelt-sandboxed bash commands",
     )
     chat_p.add_argument(
+        "--verbose",
+        action="store_true",
+        help="Print color-coded lifecycle logs to stderr",
+    )
+
+    eval_suite_p = subparsers.add_parser(
+        "eval-suite",
+        help="Run or verify the local interactive agent evaluation suite",
+    )
+    eval_suite_p.add_argument(
+        "--mode",
+        choices=("verify", "oracle", "dummy", "live"),
+        default="verify",
+        help=(
+            "Execution mode: verify (dummy 0%% + oracle 100%% pipeline), "
+            "oracle, dummy, or live (default: verify)"
+        ),
+    )
+    eval_suite_p.add_argument(
+        "--suite",
+        choices=("all", "regression", "capability"),
+        default="all",
+        help="Suite filter (default: all)",
+    )
+    eval_suite_p.add_argument(
+        "--tasks",
+        default=None,
+        help="Comma-separated eval task IDs to run",
+    )
+    eval_suite_p.add_argument(
+        "--trials",
+        type=int,
+        default=1,
+        help="Number of independent trials per task for pass@k / pass^k / Avg@k (default: 1)",
+    )
+    eval_suite_p.add_argument(
+        "--model",
+        default=None,
+        help=f"Model name for --mode live (defaults to {_DEFAULT_CHAT_MODEL} when using Gemini)",
+    )
+    eval_suite_p.add_argument(
+        "--base-url",
+        default=None,
+        help="OpenAI-compatible API base URL for --mode live",
+    )
+    eval_suite_p.add_argument(
+        "--run-id",
+        default=None,
+        help="Run identifier for saved artifacts under --output-dir",
+    )
+    eval_suite_p.add_argument(
+        "--output-dir",
+        type=Path,
+        default=Path("eval_runs"),
+        help="Directory for eval summaries, reports, and transcripts (default: eval_runs)",
+    )
+    eval_suite_p.add_argument(
+        "--list",
+        action="store_true",
+        dest="list_tasks",
+        help="List matching eval tasks and exit",
+    )
+    eval_suite_p.add_argument(
         "--verbose",
         action="store_true",
         help="Print color-coded lifecycle logs to stderr",
@@ -518,6 +588,125 @@ def _cmd_chat(args: argparse.Namespace) -> int:
         llm.close()
 
 
+def _cmd_eval_suite(args: argparse.Namespace) -> int:
+    _load_dotenv()
+    suite_filter: SuiteType | None = None if args.suite == "all" else args.suite
+    task_ids = _parse_instances(args.tasks)
+    tasks = get_eval_tasks(suite=suite_filter, task_ids=task_ids)
+
+    if args.list_tasks:
+        for t in tasks:
+            print(f"{t.id}\t[{t.suite}]\t({t.category})\t{t.title}")
+        return 0
+
+    if args.trials < 1:
+        print("Error: --trials must be >= 1.", file=sys.stderr)
+        return 1
+
+    harness = EvalHarness()
+
+    if args.mode == "verify":
+        dummy_sum, oracle_sum, errors = harness.verify_suite(tasks, output_dir=args.output_dir)
+        print(
+            f"Dummy sanity check:  {dummy_sum.overall_avg_at_k * 100:.1f}% "
+            f"(expected 0.0%, {dummy_sum.n_tasks} tasks)"
+        )
+        print(
+            f"Oracle check:        {oracle_sum.overall_avg_at_k * 100:.1f}% "
+            f"(expected 100.0%, {oracle_sum.n_tasks} tasks)"
+        )
+        if errors:
+            for err in errors:
+                print(f"FAIL: {err}", file=sys.stderr)
+            return 1
+        print(f"Verification passed. Artifacts written under {args.output_dir}/")
+        return 0
+
+    run_id = args.run_id or f"eval-{args.mode}-{_default_run_id()}"
+    validate_safe_id(run_id, "run_id")
+
+    if args.mode == "dummy":
+        summary = harness.run_suite(
+            tasks,
+            lambda _t: DummyLLMClient(),
+            run_id=run_id,
+            mode="dummy",
+            model="dummy-noop",
+            k_trials=args.trials,
+            suite_filter=args.suite,
+            output_dir=args.output_dir,
+        )
+    elif args.mode == "oracle":
+        summary = harness.run_suite(
+            tasks,
+            lambda t: OracleLLMClient(t.oracle),
+            run_id=run_id,
+            mode="oracle",
+            model="oracle-reference",
+            k_trials=args.trials,
+            suite_filter=args.suite,
+            output_dir=args.output_dir,
+        )
+    else:
+        if args.base_url:
+            base_url = args.base_url
+        elif (
+            not os.environ.get("SWE_AGENT_API_KEYS", "").strip()
+            and not os.environ.get("OPENAI_API_KEY", "").strip()
+            and (
+                os.environ.get("GEMINI_API_KEY", "").strip()
+                or os.environ.get("GOOGLE_API_KEY", "").strip()
+            )
+        ):
+            base_url = _GEMINI_BASE_URL
+        else:
+            base_url = _DEFAULT_BASE_URL
+
+        api_keys = _resolve_api_keys(base_url)
+        if not api_keys:
+            print(
+                "Error: No API key found. Set SWE_AGENT_API_KEYS, OPENAI_API_KEY, "
+                "OPENROUTER_API_KEY, GROQ_API_KEY, or GEMINI_API_KEY.",
+                file=sys.stderr,
+            )
+            return 1
+
+        model = args.model
+        if not model:
+            if "generativelanguage.googleapis.com" in base_url.lower():
+                model = _DEFAULT_CHAT_MODEL
+            else:
+                print("Error: --model is required.", file=sys.stderr)
+                return 1
+
+        llm = OpenAICompatClient(base_url, model, api_keys)
+        try:
+            summary = harness.run_suite(
+                tasks,
+                lambda _t: llm,
+                run_id=run_id,
+                mode="live",
+                model=model,
+                base_url=base_url,
+                k_trials=args.trials,
+                suite_filter=args.suite,
+                output_dir=args.output_dir,
+            )
+        finally:
+            llm.close()
+
+    k = summary.k_trials
+    print(
+        f"Run '{summary.run_id}' ({summary.mode}, {summary.model}, {summary.n_tasks} tasks, k={k}): "
+        f"Avg@{k}={summary.overall_avg_at_k * 100:.1f}% | "
+        f"pass@1={summary.overall_pass_at_1 * 100:.1f}% | "
+        f"pass@{k}={summary.overall_pass_at_k * 100:.1f}% | "
+        f"pass^{k}={summary.overall_pass_hat_k * 100:.1f}%"
+    )
+    print(f"Report: {args.output_dir / summary.run_id / 'report.md'}")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Entry point for the swe-agent CLI."""
     parser = _build_parser()
@@ -534,6 +723,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _cmd_benchmark(args)
         if args.command == "chat":
             return _cmd_chat(args)
+        if args.command == "eval-suite":
+            return _cmd_eval_suite(args)
     except (SweAgentError, ValueError, OSError, ValidationError, json.JSONDecodeError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
