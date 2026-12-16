@@ -9,6 +9,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from swe_agent.evals.metrics import avg_at_k, pass_at_k, pass_hat_k
 from swe_agent.evaluator import extract_patch_files
 from swe_agent.models import EvalResult, StepRecord, StopReason, TaskResult
 
@@ -24,10 +25,17 @@ class ModelEntry(BaseModel):
     max_context_tokens: int = Field(32_000, gt=0)
     enabled: bool = True
     run_id: str | None = None
+    trials: int = Field(1, ge=1)
     notes: str = ""
 
     def effective_run_id(self) -> str:
         return self.run_id or f"bench-{self.id}"
+
+    def effective_trial_run_ids(self) -> list[str]:
+        base = self.effective_run_id()
+        if self.trials == 1:
+            return [base]
+        return [f"{base}-t{idx}" for idx in range(self.trials)]
 
 
 class AblationSpec(BaseModel):
@@ -86,6 +94,11 @@ class ModelRunSummary:
     total_retries: int
     avg_latency_ms: float
     availability_pct: float
+    trials: int = 1
+    avg_at_k: float | None = None
+    pass_at_1: float | None = None
+    pass_at_k: float | None = None
+    pass_hat_k: float | None = None
 
 
 _TEST_CMD_MARKERS = ("pytest", "bin/test", "runtests.py", "unittest")
@@ -171,9 +184,11 @@ def summarize_model_run(
     entry: ModelEntry,
     task_ids: list[str],
     runs_dir: Path,
+    *,
+    run_id_override: str | None = None,
 ) -> ModelRunSummary:
     """Load saved artifacts for a model run and compute V.7 summary metrics."""
-    run_dir = runs_dir / entry.effective_run_id()
+    run_dir = runs_dir / (run_id_override or entry.effective_run_id())
     task_metrics: list[TaskRunMetrics] = []
     all_latencies: list[float] = []
     total_retries = 0
@@ -253,6 +268,65 @@ def summarize_model_run(
         total_retries=total_retries,
         avg_latency_ms=avg_latency,
         availability_pct=availability,
+        trials=1,
+        avg_at_k=resolved_count / len(task_ids) if task_ids else 0.0,
+        pass_at_1=resolved_count / len(task_ids) if task_ids else 0.0,
+        pass_at_k=resolved_count / len(task_ids) if task_ids else 0.0,
+        pass_hat_k=resolved_count / len(task_ids) if task_ids else 0.0,
+    )
+
+
+def summarize_multi_trial_model_run(
+    entry: ModelEntry,
+    task_ids: list[str],
+    runs_dir: Path,
+) -> ModelRunSummary:
+    """Aggregate 1 or more benchmark trials into pass@1, pass@k, pass^k, and Avg@k."""
+    trial_ids = entry.effective_trial_run_ids()
+    if len(trial_ids) == 1:
+        return summarize_model_run(entry, task_ids, runs_dir, run_id_override=trial_ids[0])
+
+    trial_summaries = [
+        summarize_model_run(entry, task_ids, runs_dir, run_id_override=rid)
+        for rid in trial_ids
+    ]
+    k = len(trial_summaries)
+    n_tasks = len(task_ids)
+
+    avg_list: list[float] = []
+    p1_list: list[float] = []
+    pk_list: list[float] = []
+    phk_list: list[float] = []
+    for idx in range(n_tasks):
+        c = sum(1 for ts in trial_summaries if ts.task_metrics[idx].resolved)
+        avg_list.append(avg_at_k(k, c))
+        p1_list.append(pass_at_k(k, c, 1))
+        pk_list.append(pass_at_k(k, c, k))
+        phk_list.append(pass_hat_k(k, c, k))
+
+    first = trial_summaries[0]
+    all_latencies = [
+        lat for ts in trial_summaries for tm in ts.task_metrics for lat in tm.request_latencies_ms
+    ]
+    avg_latency = sum(all_latencies) / len(all_latencies) if all_latencies else 0.0
+    total_retries = sum(ts.total_retries for ts in trial_summaries)
+    avg_availability = sum(ts.availability_pct for ts in trial_summaries) / k
+
+    return ModelRunSummary(
+        entry=entry,
+        task_metrics=first.task_metrics,
+        resolved_count=sum(
+            1 for i in range(n_tasks) if any(ts.task_metrics[i].resolved for ts in trial_summaries)
+        ),
+        total_tasks=n_tasks,
+        total_retries=total_retries,
+        avg_latency_ms=avg_latency,
+        availability_pct=avg_availability,
+        trials=k,
+        avg_at_k=sum(avg_list) / n_tasks if n_tasks else 0.0,
+        pass_at_1=sum(p1_list) / n_tasks if n_tasks else 0.0,
+        pass_at_k=sum(pk_list) / n_tasks if n_tasks else 0.0,
+        pass_hat_k=sum(phk_list) / n_tasks if n_tasks else 0.0,
     )
 
 
@@ -313,6 +387,23 @@ def render_benchmark_report(
             f"| {s.entry.label} | {s.resolved_count}/{s.total_tasks} | "
             f"{s.avg_latency_ms / 1000.0:.2f}s | {s.total_retries} | {s.availability_pct:.0f}% |"
         )
+
+    if any(s.trials > 1 for s in summaries):
+        lines.extend([
+            "",
+            "### Multi-Trial Reliability (`pass@k` / `pass^k` / `Avg@k`)",
+            "",
+            "| Model | `k` | `Avg@k` | `pass@1` | `pass@k` | `pass^k` |",
+            "| :--- | ---: | ---: | ---: | ---: | ---: |",
+        ])
+        for s in summaries:
+            lines.append(
+                f"| {s.entry.label} | {s.trials} | "
+                f"{(s.avg_at_k or 0.0) * 100:.1f}% | "
+                f"{(s.pass_at_1 or 0.0) * 100:.1f}% | "
+                f"{(s.pass_at_k or 0.0) * 100:.1f}% | "
+                f"{(s.pass_hat_k or 0.0) * 100:.1f}% |"
+            )
 
     lines.extend([
         "",

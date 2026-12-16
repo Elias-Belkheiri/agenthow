@@ -243,3 +243,46 @@ def test_cli_benchmark_report_only_writes_markdown(tmp_path: Path) -> None:
     text = out_md.read_text(encoding="utf-8")
     assert "Gemini 3.5 Flash" in text
     assert "PASS" in text
+
+
+def test_benchmark_multi_trial_pass_at_k_and_pass_hat_k(tmp_path: Path) -> None:
+    from swe_agent.benchmark import summarize_multi_trial_model_run
+
+    runs_dir = tmp_path / "runs"
+    entry = ModelEntry(
+        id="m1",
+        label="Model 1",
+        base_url="https://api.openai.com/v1",
+        model="gpt-test",
+        trials=3,
+    )
+    step1 = StepRecord(
+        step=1,
+        timestamp="2026-12-15T00:00:00Z",
+        input_tokens=100,
+        output_tokens=10,
+        latency_ms=200.0,
+    )
+    # 2 out of 3 trials pass
+    for idx, resolved in enumerate((True, False, True)):
+        _write_task_artifacts(
+            runs_dir / f"bench-m1-t{idx}",
+            "sympy__sympy-14711",
+            resolved=resolved,
+            steps=[step1],
+            patch="diff --git a/x.py b/x.py\n" if resolved else "",
+        )
+
+    summary = summarize_multi_trial_model_run(entry, ["sympy__sympy-14711"], runs_dir)
+    assert summary.trials == 3
+    assert summary.avg_at_k is not None and abs(summary.avg_at_k - 2 / 3) < 1e-4
+    assert summary.pass_at_1 is not None and abs(summary.pass_at_1 - 2 / 3) < 1e-4
+    assert summary.pass_at_k == 1.0
+    assert summary.pass_hat_k == 0.0
+
+    cfg = BenchmarkConfig(tasks=["sympy__sympy-14711"], models=[entry])
+    report = render_benchmark_report(cfg, [summary])
+    assert "Multi-Trial Reliability" in report
+    assert "66.7%" in report
+    assert "100.0%" in report
+    assert "0.0%" in report

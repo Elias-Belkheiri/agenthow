@@ -17,7 +17,7 @@ from swe_agent import debug_log
 from swe_agent.benchmark import (
     BenchmarkConfig,
     render_benchmark_report,
-    summarize_model_run,
+    summarize_multi_trial_model_run,
 )
 from swe_agent.chat import ChatSession, terminal_approval_handler
 from swe_agent.controller import TaskController
@@ -474,24 +474,24 @@ def _cmd_benchmark(args: argparse.Namespace) -> int:
     if not args.report_only:
         pending_models = []
         for entry in enabled_models:
-            run_id = entry.effective_run_id()
-            validate_safe_id(run_id, "run_id")
-            manifest_path = args.runs_dir / run_id / "manifest.json"
-            if manifest_path.is_file():
-                manifest = read_manifest(manifest_path)
-                if all(
-                    manifest.tasks.get(t) in (TaskStatus.DONE, TaskStatus.FAILED)
-                    for t in config.tasks
-                ):
-                    debug_log.emit("TASK", f"Skipping already-completed benchmark run: {run_id}")
-                    continue
-            pending_models.append((entry, manifest_path.is_file()))
+            for run_id in entry.effective_trial_run_ids():
+                validate_safe_id(run_id, "run_id")
+                manifest_path = args.runs_dir / run_id / "manifest.json"
+                if manifest_path.is_file():
+                    manifest = read_manifest(manifest_path)
+                    if all(
+                        manifest.tasks.get(t) in (TaskStatus.DONE, TaskStatus.FAILED)
+                        for t in config.tasks
+                    ):
+                        debug_log.emit("TASK", f"Skipping already-completed benchmark run: {run_id}")
+                        continue
+                pending_models.append((entry, run_id, manifest_path.is_file()))
 
         if pending_models:
             tasks = load_tasks(instance_ids=config.tasks)
             runtime = DockerRuntime()
             evaluator = SweEvaluator(runtime)
-            for entry, has_manifest in pending_models:
+            for entry, run_id, has_manifest in pending_models:
                 api_keys = _resolve_api_keys(entry.base_url)
                 if not api_keys:
                     raise ValueError(
@@ -513,7 +513,7 @@ def _cmd_benchmark(args: argparse.Namespace) -> int:
                     runner = BatchRunner(controller, evaluator, runtime, runs_dir=args.runs_dir)
                     runner.run(
                         tasks,
-                        run_id=entry.effective_run_id(),
+                        run_id=run_id,
                         model=entry.model,
                         base_url=entry.base_url,
                         budget=budget,
@@ -522,7 +522,7 @@ def _cmd_benchmark(args: argparse.Namespace) -> int:
                 finally:
                     llm.close()
 
-    summaries = [summarize_model_run(m, config.tasks, args.runs_dir) for m in enabled_models]
+    summaries = [summarize_multi_trial_model_run(m, config.tasks, args.runs_dir) for m in enabled_models]
     report = render_benchmark_report(config, summaries)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     write_text_atomic(args.output, report)
