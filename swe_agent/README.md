@@ -36,7 +36,7 @@ Supporting design docs live in [`docs/plans/2026-12-11-swe-agent-design.md`](../
 
 ### Why Ports & Adapters (`Protocol` interfaces)
 Every external boundary (`ContainerRuntime`, `ToolExecutor`, `LLMClient`) is a small Python `Protocol`.
-- **Why:** Allows 116 unit tests to run in ~3 seconds with deterministic in-memory fakes (`httpx.MockTransport`, `FakeContainerRuntime`, `FakeLLMClient`) and zero Docker/network dependencies, while allowing adapters (e.g., an MCP client) to be swapped later without editing `TaskController`.
+- **Why:** Allows 174 unit tests to run in ~9 seconds with deterministic in-memory fakes (`httpx.MockTransport`, `FakeContainerRuntime`, `FakeLLMClient`) and zero Docker/network dependencies, while allowing adapters (e.g., an MCP client) to be swapped later without editing `TaskController`.
 
 ### Why Stateless `docker exec` + Stdin-Piped File Tools
 - **How:** One container stays alive (`sleep infinity`) per task so `/testbed` edits persist, while each tool call spawns a fresh `docker exec` process that exits when done. `read_file`, `edit_file`, and `write_file` pipe JSON over `stdin` to a Python 3.6+-compatible `python3 -c` script.
@@ -106,6 +106,10 @@ PYTHONPATH=src .venv/bin/python -m swe_agent.cli eval --run-id my-run --verbose
 
 # Sweep any orphaned swe-agent containers
 PYTHONPATH=src .venv/bin/python -m swe_agent.cli cleanup
+
+# Run multi-model V.7 benchmark (configured via benchmark_config.json; supports trials > 1 for pass@k/pass^k/Avg@k)
+PYTHONPATH=src .venv/bin/python -m swe_agent.cli benchmark --config benchmark_config.json --output BENCHMARK_REPORT.md --verbose
+PYTHONPATH=src .venv/bin/python -m swe_agent.cli benchmark --report-only --config benchmark_config.json --output BENCHMARK_REPORT.md
 ```
 
 Run artifacts are saved atomically under `swe_agent/runs/<run_id>/`:
@@ -117,7 +121,7 @@ Run artifacts are saved atomically under `swe_agent/runs/<run_id>/`:
 ```bash
 cd swe_agent
 
-# Fast unit suite (no Docker or network required): 116 passed
+# Fast unit suite (no Docker or network required): 174 passed
 PYTHONPATH=src .venv/bin/python -m pytest -m "not docker" -q
 
 # Real Docker integration suite (requires running Docker daemon): 3 passed
