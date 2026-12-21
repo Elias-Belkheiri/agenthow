@@ -1,4 +1,4 @@
-# AgentHoe / Agent Smith
+# Agent Smith
 
 A repository containing two macOS-focused AI coding agent systems:
 
